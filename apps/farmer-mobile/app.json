@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "SYNJAL - Smart Yield Network",
+    "slug": "synjal-farmer",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#123D2C"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "gov.odisha.waterresources.jalsetu"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#123D2C"
+      },
+      "package": "gov.odisha.waterresources.jalsetu",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "scheme": "jalsetu",
+    "plugins": [
+      "expo-router"
+    ]
+  }
+}
