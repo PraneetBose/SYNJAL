@@ -24,6 +24,7 @@ export default function RootLayout() {
           <Stack.Screen name="copilot" />
           <Stack.Screen name="energy-ticker" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="request-status" />
         </Stack>
       </FarmerProvider>
     </SafeAreaProvider>

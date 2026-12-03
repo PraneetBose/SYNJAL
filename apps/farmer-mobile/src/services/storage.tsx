@@ -23,6 +23,8 @@ import {
   saveAccountEverywhere,
   findRegisteredAccount,
   computeCropStageFromSowing,
+  pushSingleRequestToSupabase,
+  fetchLatestRequestsAndNotifications,
 } from './farmerDbService';
 
 export type { MobileFarmerSession };
@@ -68,6 +70,13 @@ interface FarmerContextType {
     urgency: 'routine' | 'urgent' | 'critical',
     notes: string
   ) => void;
+  submitSupportTicket: (input: {
+    issueType: string;
+    urgency: 'routine' | 'urgent' | 'critical';
+    subject: string;
+    details: string;
+  }) => Promise<{ request: IrrigationRequest | null; cloudSynced: boolean }>;
+  refreshRequestsFromCloud: () => Promise<boolean>;
   updateFarmCoordinates: (latitude: number, longitude: number, detectedVillage?: string) => void;
   markNotificationRead: (notifId: string) => void;
   isLoading: boolean;
@@ -387,6 +396,26 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   /**
+   * Shared helper to persist & push any Water Request or Electricity/Support Ticket
+   */
+  const persistAndPushTicket = (
+    newReq: IrrigationRequest,
+    notif: NotificationItem
+  ): Promise<boolean> => {
+    const nextRequests = [newReq, ...requests];
+    const nextNotifications = [notif, ...notifications];
+
+    setRequests(nextRequests);
+    setNotifications(nextNotifications);
+    syncCurrentState({ requests: nextRequests, notifications: nextNotifications });
+
+    if (session) {
+      return pushSingleRequestToSupabase(session, newReq, notif);
+    }
+    return Promise.resolve(false);
+  };
+
+  /**
    * Submit Real Irrigation Request & persist to DB + Cloud
    */
   const submitIrrigationRequest = (
@@ -409,6 +438,8 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       farmId: farm.id,
       plotId: farm.plots[0]?.id || 'plot_1',
       schemeId: session.associatedSchemeId,
+      requestCategory: 'water',
+      escalationLevel: 0,
       cropName: crop.cropName,
       cropStage: `${crop.currentStageName} (Day ${crop.currentStageDay})`,
       requestedHours,
@@ -432,12 +463,108 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       read: false,
     };
 
-    const nextRequests = [newReq, ...requests];
-    const nextNotifications = [notif, ...notifications];
+    void persistAndPushTicket(newReq, notif);
+  };
 
-    setRequests(nextRequests);
-    setNotifications(nextNotifications);
-    syncCurrentState({ requests: nextRequests, notifications: nextNotifications });
+  /**
+   * Raise a Support / Electricity Appeal Ticket synced to the Admin & Govt Portal
+   */
+  const submitSupportTicket = async (input: {
+    issueType: string;
+    urgency: 'routine' | 'urgent' | 'critical';
+    subject: string;
+    details: string;
+  }): Promise<{ request: IrrigationRequest | null; cloudSynced: boolean }> => {
+    if (!session || !farm || !crop) {
+      return { request: null, cloudSynced: false };
+    }
+
+    const nowIso = new Date().toISOString();
+    const ticketId = `tkt_${session.farmerId.slice(-4).toLowerCase()}_${Date.now().toString().slice(-5)}`;
+    const cleanSubject = input.subject.trim() || input.issueType;
+    const cleanDetails = input.details.trim();
+    const formattedAppeal = `[${input.issueType}] ${cleanSubject}${cleanDetails ? ` — ${cleanDetails}` : ''}`;
+
+    const newTicket: IrrigationRequest = {
+      id: ticketId,
+      farmerId: session.farmerId,
+      farmerName: session.fullName,
+      farmId: farm.id,
+      plotId: farm.plots[0]?.id || 'plot_1',
+      schemeId: session.associatedSchemeId,
+      requestCategory: 'electricity',
+      appealDetails: formattedAppeal,
+      escalationLevel: 0,
+      cropName: cleanSubject,
+      cropStage: input.issueType,
+      requestedHours: 1, // Satisfies DB CHECK (requested_hours > 0) while flagged as electricity/ticket
+      estimatedVolumeLitres: 0,
+      urgency: input.urgency,
+      status: 'submitted',
+      submittedAt: nowIso,
+      notes: formattedAppeal,
+    };
+
+    const notif: NotificationItem = {
+      id: `notif_${Date.now()}`,
+      recipientUserId: session.farmerId,
+      recipientRole: 'farmer',
+      title: 'Support Ticket Raised',
+      odiaTitle: 'ସହାୟତା ଟିକେଟ୍ ଦାଖଲ ହେଲା',
+      message: `Ticket #${ticketId.toUpperCase()} (${input.issueType}) sent to ${session.schemeName} authorities.`,
+      odiaMessage: `ଟିକେଟ୍ #${ticketId.toUpperCase()} ଅଧିକାରୀଙ୍କ ନିକଟକୁ ପଠାଯାଇଛି।`,
+      type: 'info',
+      createdAt: nowIso,
+      read: false,
+    };
+
+    const cloudSynced = await persistAndPushTicket(newTicket, notif);
+    return { request: newTicket, cloudSynced };
+  };
+
+  /**
+   * Pull live portal decisions, rejection reasons, escalations & alerts from Supabase
+   */
+  const refreshRequestsFromCloud = async (): Promise<boolean> => {
+    if (!session || !farm || !crop || !farmerProfile) return false;
+
+    const { requests: cloudReqs, notifications: cloudNotifs } =
+      await fetchLatestRequestsAndNotifications(
+        session.farmerId,
+        farm.id,
+        farm.plots[0]?.id || 'plot_1',
+        session.associatedSchemeId
+      );
+
+    if (!cloudReqs && !cloudNotifs) return false;
+
+    let mergedReqs = requests;
+    if (cloudReqs) {
+      const cloudIds = new Set(cloudReqs.map((r) => r.id));
+      const localPending = requests.filter((r) => !cloudIds.has(r.id));
+      mergedReqs = [...localPending, ...cloudReqs];
+      setRequests(mergedReqs);
+    }
+
+    let mergedNotifs = notifications;
+    if (cloudNotifs) {
+      const cloudNotifIds = new Set(cloudNotifs.map((n) => n.id));
+      const localOnly = notifications.filter((n) => !cloudNotifIds.has(n.id));
+      mergedNotifs = [...localOnly, ...cloudNotifs];
+      setNotifications(mergedNotifs);
+    }
+
+    const updatedAccount: PersistedFarmerAccount = {
+      session,
+      farmerProfile,
+      farm,
+      crop,
+      requests: mergedReqs,
+      notifications: mergedNotifs,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveActiveSessionFile(updatedAccount);
+    return true;
   };
 
   const markNotificationRead = (notifId: string) => {
@@ -471,6 +598,8 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         loginWithIdentifier,
         logout,
         submitIrrigationRequest,
+        submitSupportTicket,
+        refreshRequestsFromCloud,
         updateFarmCoordinates,
         markNotificationRead,
         isLoading,

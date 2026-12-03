@@ -45,6 +45,7 @@ export default function HomeScreen() {
     crop,
     weather,
     satellite,
+    requests,
     notifications,
     language,
     t,
@@ -414,6 +415,47 @@ export default function HomeScreen() {
           </View>
           <Text style={styles.actionCardSubtitle}>{t.irrigateActionSubtitle}</Text>
         </TouchableOpacity>
+
+        {/* TICKET RAISE & LIVE STATUS BAR */}
+        <View style={styles.ticketQuickRow}>
+          <TouchableOpacity
+            style={styles.ticketQuickCard}
+            onPress={() => router.push('/(tabs)/irrigation?mode=ticket')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.ticketQuickIcon}>🎫</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.ticketQuickTitle}>
+                {isOdia ? 'ଟିକେଟ୍ ଉଠାନ୍ତୁ' : 'Raise Ticket'}
+              </Text>
+              <Text style={styles.ticketQuickSub}>
+                {isOdia ? 'ବିଦ୍ୟୁତ / ପମ୍ପ ଅଭିଯୋଗ' : 'Electricity / Pump help'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.ticketQuickCard}
+            onPress={() => router.push('/request-status')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.ticketQuickIcon}>📋</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.ticketQuickTitle}>
+                {isOdia ? 'ଲାଇଭ୍ ସ୍ଥିତି' : 'Ticket Status'}
+              </Text>
+              <Text style={styles.ticketQuickSub}>
+                {requests.length > 0
+                  ? isOdia
+                    ? `${requests.length} ଟି ଆବେଦନ ଦେଖନ୍ତୁ`
+                    : `${requests.length} tracked • Live sync`
+                  : isOdia
+                  ? 'ସ୍ଥିତି ଟ୍ରାକ୍ କରନ୍ତୁ'
+                  : 'Track approvals & SLA'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </View>
 
         {/* 1x1 SQUARE TILE ROW: LIVE ELECTRIC UNIT TICKER + CROP PULSE */}
         <View style={styles.oneByOneRow}>
@@ -1236,6 +1278,36 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: 'rgba(255, 255, 255, 0.9)',
     lineHeight: 18,
+  },
+  ticketQuickRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  ticketQuickCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: '#E8E3D5',
+    gap: 9,
+  },
+  ticketQuickIcon: {
+    fontSize: 20,
+  },
+  ticketQuickTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  ticketQuickSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
   // Soil Moisture Gauge Styles
   gaugeScaleRow: {

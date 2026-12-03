@@ -235,6 +235,16 @@ export default function EnergyTickerScreen() {
               ℹ️ Prototype Notice: Values stream simulated unit fluctuations until live RS-485 smart meters are connected at the pump house.
             </Text>
           </View>
+
+          <TouchableOpacity
+            style={styles.appealBtn}
+            onPress={() => router.push('/(tabs)/irrigation?mode=ticket')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.appealBtnText}>
+              🎫 {isOdia ? 'ବିଦ୍ୟୁତ / ବିଲ୍ ଟିକେଟ୍ ଉଠାନ୍ତୁ →' : 'Raise Electricity / Tariff Appeal Ticket →'}
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </View>
@@ -437,5 +447,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textSecondary,
     lineHeight: 16,
+  },
+  appealBtn: {
+    backgroundColor: '#1E231C',
+    borderRadius: 18,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  appealBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

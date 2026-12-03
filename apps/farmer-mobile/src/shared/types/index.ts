@@ -106,6 +106,14 @@ export interface IrrigationRequest {
   farmId: string;
   plotId: string;
   schemeId: string;
+  requestCategory?: 'water' | 'electricity';
+  appealDetails?: string;
+  reviewNote?: string;
+  escalationLevel?: number;
+  escalatedToRole?: string;
+  escalatedAt?: string;
+  slaL1DueAt?: string;
+  slaL2DueAt?: string;
   cropName: string;
   cropStage: string;
   requestedHours: number;

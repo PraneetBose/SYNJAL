@@ -369,7 +369,7 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
       }
     }
 
-    // Sync any irrigation requests
+    // Sync any irrigation requests & raised tickets
     for (const req of requests) {
       await supabaseMobile.from('irrigation_requests').upsert(
         {
@@ -379,10 +379,12 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
           scheme_id: session.associatedSchemeId,
           crop_name: req.cropName,
           crop_stage: req.cropStage,
-          requested_hours: req.requestedHours,
+          requested_hours: req.requestedHours > 0 ? req.requestedHours : 1,
           estimated_volume_litres: req.estimatedVolumeLitres,
           urgency: req.urgency,
           notes: req.notes || null,
+          request_category: req.requestCategory || 'water',
+          appeal_details: req.appealDetails || null,
           status: req.status,
           submitted_at: req.submittedAt,
         },
@@ -413,6 +415,169 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
   } catch (err) {
     console.warn('Supabase cloud sync error:', err);
     return false;
+  }
+}
+
+/**
+ * Push a single irrigation request / raised ticket + notification immediately to Supabase
+ * so it appears on the Admin & Official Web Portal right away.
+ */
+export async function pushSingleRequestToSupabase(
+  session: MobileFarmerSession,
+  req: IrrigationRequest,
+  notif?: NotificationItem
+): Promise<boolean> {
+  try {
+    const { error: reqErr } = await supabaseMobile.from('irrigation_requests').upsert(
+      {
+        id: req.id,
+        farmer_id: session.farmerId,
+        farmer_name: session.fullName,
+        scheme_id: session.associatedSchemeId,
+        crop_name: req.cropName,
+        crop_stage: req.cropStage,
+        requested_hours: req.requestedHours > 0 ? req.requestedHours : 1,
+        estimated_volume_litres: req.estimatedVolumeLitres,
+        urgency: req.urgency,
+        notes: req.notes || null,
+        request_category: req.requestCategory || 'water',
+        appeal_details: req.appealDetails || null,
+        status: req.status,
+        submitted_at: req.submittedAt,
+      },
+      { onConflict: 'id' }
+    );
+
+    if (reqErr) {
+      console.warn('Direct request upsert notice:', reqErr.message);
+      return false;
+    }
+
+    if (notif) {
+      await supabaseMobile.from('notifications').upsert(
+        {
+          id: notif.id,
+          recipient_user_id: session.farmerId,
+          recipient_role: 'farmer',
+          title: notif.title,
+          odia_title: notif.odiaTitle || null,
+          message: notif.message,
+          odia_message: notif.odiaMessage || null,
+          type: notif.type,
+          read: notif.read,
+          created_at: notif.createdAt,
+        },
+        { onConflict: 'id' }
+      );
+    }
+
+    return true;
+  } catch (err) {
+    console.warn('Direct request cloud push failed:', err);
+    return false;
+  }
+}
+
+function mapSupabaseRequestRow(
+  r: any,
+  fallbackFarmId: string,
+  fallbackPlotId: string,
+  fallbackSchemeId: string
+): IrrigationRequest {
+  return {
+    id: r.id,
+    farmerId: r.farmer_id,
+    farmerName: r.farmer_name,
+    farmId: r.farm_id || fallbackFarmId,
+    plotId: r.plot_id || fallbackPlotId,
+    schemeId: r.scheme_id || fallbackSchemeId,
+    requestCategory: r.request_category === 'electricity' ? 'electricity' : 'water',
+    appealDetails: r.appeal_details || undefined,
+    reviewNote: r.review_note || undefined,
+    escalationLevel: typeof r.escalation_level === 'number' ? r.escalation_level : 0,
+    escalatedToRole: r.escalated_to_role || undefined,
+    escalatedAt: r.escalated_at || undefined,
+    slaL1DueAt: r.sla_l1_due_at || undefined,
+    slaL2DueAt: r.sla_l2_due_at || undefined,
+    cropName: r.crop_name,
+    cropStage: r.crop_stage,
+    requestedHours: Number(r.requested_hours),
+    estimatedVolumeLitres: Number(r.estimated_volume_litres),
+    urgency: r.urgency || 'routine',
+    notes: r.notes || undefined,
+    status: r.status || 'submitted',
+    submittedAt: r.submitted_at || new Date().toISOString(),
+    officerReview:
+      r.decision_reason || r.reviewed_at || r.review_note
+        ? {
+            officerId: r.authority_officer_id || r.officer_id || '',
+            officerName: r.officer_name || 'Authority Officer',
+            reviewedAt: r.reviewed_at || new Date().toISOString(),
+            decisionReason: r.decision_reason || r.review_note || '',
+            allocatedHours: r.allocated_hours ? Number(r.allocated_hours) : undefined,
+            allocatedVolumeLitres: r.allocated_volume_litres
+              ? Number(r.allocated_volume_litres)
+              : undefined,
+          }
+        : undefined,
+  };
+}
+
+function mapSupabaseNotificationRow(n: any): NotificationItem {
+  return {
+    id: n.id,
+    recipientUserId: n.recipient_user_id,
+    recipientRole: 'farmer',
+    title: n.title,
+    odiaTitle: n.odia_title,
+    message: n.message,
+    odiaMessage: n.odia_message,
+    type: n.type || 'info',
+    createdAt: n.created_at,
+    read: Boolean(n.read),
+  };
+}
+
+/**
+ * Fetch latest request decisions, escalations & portal notifications from Supabase.
+ */
+export async function fetchLatestRequestsAndNotifications(
+  farmerId: string,
+  fallbackFarmId: string,
+  fallbackPlotId: string,
+  fallbackSchemeId: string
+): Promise<{ requests: IrrigationRequest[] | null; notifications: NotificationItem[] | null }> {
+  try {
+    const [{ data: reqRows, error: reqErr }, { data: notifRows, error: notifErr }] =
+      await Promise.all([
+        supabaseMobile
+          .from('irrigation_requests')
+          .select('*')
+          .eq('farmer_id', farmerId)
+          .order('submitted_at', { ascending: false }),
+        supabaseMobile
+          .from('notifications')
+          .select('*')
+          .eq('recipient_user_id', farmerId)
+          .order('created_at', { ascending: false }),
+      ]);
+
+    const mappedRequests =
+      !reqErr && Array.isArray(reqRows)
+        ? reqRows.map((r: any) =>
+            mapSupabaseRequestRow(r, fallbackFarmId, fallbackPlotId, fallbackSchemeId)
+          )
+        : null;
+
+    const mappedNotifications =
+      !notifErr && Array.isArray(notifRows)
+        ? notifRows.map((n: any) => mapSupabaseNotificationRow(n))
+        : null;
+
+    return { requests: mappedRequests, notifications: mappedNotifications };
+  } catch (err) {
+    console.warn('Could not refresh requests/notifications from Supabase:', err);
+    return { requests: null, notifications: null };
   }
 }
 
@@ -580,34 +745,14 @@ async function fetchAccountFromSupabase(
     .eq('farmer_id', farmerId)
     .order('submitted_at', { ascending: false });
 
-  const requests: IrrigationRequest[] = (reqRows || []).map((r: any) => ({
-    id: r.id,
-    farmerId: r.farmer_id,
-    farmerName: r.farmer_name,
-    farmId: farm.id,
-    plotId: farm.plots[0]?.id || 'plot_1',
-    schemeId: r.scheme_id || session.associatedSchemeId,
-    cropName: r.crop_name,
-    cropStage: r.crop_stage,
-    requestedHours: Number(r.requested_hours),
-    estimatedVolumeLitres: Number(r.estimated_volume_litres),
-    urgency: r.urgency || 'routine',
-    notes: r.notes || undefined,
-    status: r.status || 'submitted',
-    submittedAt: r.submitted_at || new Date().toISOString(),
-    officerReview: r.decision_reason
-      ? {
-          officerId: r.officer_id || '',
-          officerName: r.officer_name || 'Irrigation Officer',
-          reviewedAt: r.reviewed_at || new Date().toISOString(),
-          decisionReason: r.decision_reason,
-          allocatedHours: r.allocated_hours ? Number(r.allocated_hours) : undefined,
-          allocatedVolumeLitres: r.allocated_volume_litres
-            ? Number(r.allocated_volume_litres)
-            : undefined,
-        }
-      : undefined,
-  }));
+  const requests: IrrigationRequest[] = (reqRows || []).map((r: any) =>
+    mapSupabaseRequestRow(
+      r,
+      farm.id,
+      farm.plots[0]?.id || 'plot_1',
+      session.associatedSchemeId
+    )
+  );
 
   // Fetch notifications
   const { data: notifRows } = await supabaseMobile
@@ -616,18 +761,9 @@ async function fetchAccountFromSupabase(
     .eq('recipient_user_id', farmerId)
     .order('created_at', { ascending: false });
 
-  const notifications: NotificationItem[] = (notifRows || []).map((n: any) => ({
-    id: n.id,
-    recipientUserId: n.recipient_user_id,
-    recipientRole: 'farmer',
-    title: n.title,
-    odiaTitle: n.odia_title,
-    message: n.message,
-    odiaMessage: n.odia_message,
-    type: n.type || 'info',
-    createdAt: n.created_at,
-    read: Boolean(n.read),
-  }));
+  const notifications: NotificationItem[] = (notifRows || []).map((n: any) =>
+    mapSupabaseNotificationRow(n)
+  );
 
   return {
     session,
