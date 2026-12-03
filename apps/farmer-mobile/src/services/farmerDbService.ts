@@ -419,62 +419,91 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
 }
 
 /**
+ * Race any Supabase call against a timeout so slow mobile networks never freeze UI buttons.
+ */
+async function withTimeout<T>(promiseLike: PromiseLike<T>, ms = 8000): Promise<T> {
+  return await Promise.race([
+    Promise.resolve(promiseLike),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Network request timed out')), ms)
+    ),
+  ]);
+}
+
+/**
  * Push a single irrigation request / raised ticket + notification immediately to Supabase
  * so it appears on the Admin & Official Web Portal right away.
  */
 export async function pushSingleRequestToSupabase(
   session: MobileFarmerSession,
   req: IrrigationRequest,
-  notif?: NotificationItem
-): Promise<boolean> {
+  notif?: NotificationItem,
+  fallbackAccount?: PersistedFarmerAccount
+): Promise<{ ok: boolean; error?: string }> {
   try {
-    const { error: reqErr } = await supabaseMobile.from('irrigation_requests').upsert(
-      {
-        id: req.id,
-        farmer_id: session.farmerId,
-        farmer_name: session.fullName,
-        scheme_id: session.associatedSchemeId,
-        crop_name: req.cropName,
-        crop_stage: req.cropStage,
-        requested_hours: req.requestedHours > 0 ? req.requestedHours : 1,
-        estimated_volume_litres: req.estimatedVolumeLitres,
-        urgency: req.urgency,
-        notes: req.notes || null,
-        request_category: req.requestCategory || 'water',
-        appeal_details: req.appealDetails || null,
-        status: req.status,
-        submitted_at: req.submittedAt,
-      },
-      { onConflict: 'id' }
+    const payload = {
+      id: req.id,
+      farmer_id: session.farmerId,
+      farmer_name: session.fullName,
+      scheme_id: session.associatedSchemeId,
+      crop_name: req.cropName,
+      crop_stage: req.cropStage,
+      requested_hours: req.requestedHours > 0 ? req.requestedHours : 1,
+      estimated_volume_litres: req.estimatedVolumeLitres,
+      urgency: req.urgency,
+      notes: req.notes || null,
+      request_category: req.requestCategory || 'water',
+      appeal_details: req.appealDetails || null,
+      status: req.status,
+      submitted_at: req.submittedAt,
+    };
+
+    let { error: reqErr } = await withTimeout(
+      supabaseMobile.from('irrigation_requests').upsert(payload, { onConflict: 'id' }),
+      8000
     );
+
+    // If farmer_profiles wasn't on Supabase yet (FK error 23503), sync profile first then retry once
+    if (reqErr && fallbackAccount) {
+      await withTimeout(syncAccountToSupabase(fallbackAccount), 9000);
+      const retry = await withTimeout(
+        supabaseMobile.from('irrigation_requests').upsert(payload, { onConflict: 'id' }),
+        8000
+      );
+      reqErr = retry.error;
+    }
 
     if (reqErr) {
       console.warn('Direct request upsert notice:', reqErr.message);
-      return false;
+      return { ok: false, error: reqErr.message };
     }
 
     if (notif) {
-      await supabaseMobile.from('notifications').upsert(
-        {
-          id: notif.id,
-          recipient_user_id: session.farmerId,
-          recipient_role: 'farmer',
-          title: notif.title,
-          odia_title: notif.odiaTitle || null,
-          message: notif.message,
-          odia_message: notif.odiaMessage || null,
-          type: notif.type,
-          read: notif.read,
-          created_at: notif.createdAt,
-        },
-        { onConflict: 'id' }
+      await withTimeout(
+        supabaseMobile.from('notifications').upsert(
+          {
+            id: notif.id,
+            recipient_user_id: session.farmerId,
+            recipient_role: 'farmer',
+            title: notif.title,
+            odia_title: notif.odiaTitle || null,
+            message: notif.message,
+            odia_message: notif.odiaMessage || null,
+            type: notif.type,
+            read: notif.read,
+            created_at: notif.createdAt,
+          },
+          { onConflict: 'id' }
+        ),
+        6000
       );
     }
 
-    return true;
-  } catch (err) {
-    console.warn('Direct request cloud push failed:', err);
-    return false;
+    return { ok: true };
+  } catch (err: any) {
+    const msg = err?.message || 'Cloud sync timed out';
+    console.warn('Direct request cloud push failed:', msg);
+    return { ok: false, error: msg };
   }
 }
 
@@ -549,18 +578,21 @@ export async function fetchLatestRequestsAndNotifications(
 ): Promise<{ requests: IrrigationRequest[] | null; notifications: NotificationItem[] | null }> {
   try {
     const [{ data: reqRows, error: reqErr }, { data: notifRows, error: notifErr }] =
-      await Promise.all([
-        supabaseMobile
-          .from('irrigation_requests')
-          .select('*')
-          .eq('farmer_id', farmerId)
-          .order('submitted_at', { ascending: false }),
-        supabaseMobile
-          .from('notifications')
-          .select('*')
-          .eq('recipient_user_id', farmerId)
-          .order('created_at', { ascending: false }),
-      ]);
+      await withTimeout(
+        Promise.all([
+          supabaseMobile
+            .from('irrigation_requests')
+            .select('*')
+            .eq('farmer_id', farmerId)
+            .order('submitted_at', { ascending: false }),
+          supabaseMobile
+            .from('notifications')
+            .select('*')
+            .eq('recipient_user_id', farmerId)
+            .order('created_at', { ascending: false }),
+        ]),
+        8000
+      );
 
     const mappedRequests =
       !reqErr && Array.isArray(reqRows)

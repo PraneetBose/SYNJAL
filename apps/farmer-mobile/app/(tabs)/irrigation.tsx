@@ -44,6 +44,7 @@ export default function IrrigationScreen() {
   const [hours, setHours] = useState('3.0');
   const [urgency, setUrgency] = useState<'routine' | 'urgent' | 'critical'>('routine');
   const [notes, setNotes] = useState('');
+  const [submittingWater, setSubmittingWater] = useState(false);
   const [successBanner, setSuccessBanner] = useState('');
 
   // Support / Electricity Ticket State
@@ -66,15 +67,19 @@ export default function IrrigationScreen() {
 
   const handleSync = useCallback(async () => {
     setRefreshing(true);
-    await refreshRequestsFromCloud();
-    setRefreshing(false);
+    try {
+      await refreshRequestsFromCloud();
+    } finally {
+      setRefreshing(false);
+    }
   }, [refreshRequestsFromCloud]);
 
   useEffect(() => {
     void refreshRequestsFromCloud();
-  }, [refreshRequestsFromCloud]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const numHours = parseFloat(hours);
     if (isNaN(numHours) || numHours <= 0 || numHours > 24) {
       Alert.alert(
@@ -86,10 +91,26 @@ export default function IrrigationScreen() {
       return;
     }
 
-    submitIrrigationRequest(numHours, urgency, notes);
-    setSuccessBanner(t.requestSuccessBanner);
-    setNotes('');
-    setTimeout(() => setSuccessBanner(''), 5000);
+    setSubmittingWater(true);
+    try {
+      const { request, cloudSynced } = await submitIrrigationRequest(numHours, urgency, notes);
+      if (!request) {
+        Alert.alert(
+          isOdia ? 'ଲଗିନ୍ ଆବଶ୍ୟକ' : 'Profile Not Ready',
+          isOdia ? 'ଦୟାକରି ପ୍ରଥମେ ଲଗିନ୍ ସମ୍ପୂର୍ଣ୍ଣ କରନ୍ତୁ।' : 'Please log in with your farmer profile first.'
+        );
+        return;
+      }
+      setNotes('');
+      setSuccessBanner(
+        isOdia
+          ? `ଆବେଦନ #${request.id.toUpperCase()} ଦାଖଲ ହେଲା`
+          : `Request #${request.id.toUpperCase()} submitted${cloudSynced ? ' & synced to Official Portal' : ' (saved locally)'}`
+      );
+      setTimeout(() => setSuccessBanner(''), 5000);
+    } finally {
+      setSubmittingWater(false);
+    }
   };
 
   const handleTicketSubmit = async () => {
@@ -104,23 +125,32 @@ export default function IrrigationScreen() {
     }
 
     setSubmittingTicket(true);
-    const { request, cloudSynced } = await submitSupportTicket({
-      issueType: ticketIssueType,
-      urgency: ticketUrgency,
-      subject: ticketSubject || ticketIssueType,
-      details: ticketDetails,
-    });
-    setSubmittingTicket(false);
+    try {
+      const { request, cloudSynced, error } = await submitSupportTicket({
+        issueType: ticketIssueType,
+        urgency: ticketUrgency,
+        subject: ticketSubject || ticketIssueType,
+        details: ticketDetails,
+      });
 
-    if (request) {
+      if (!request) {
+        Alert.alert(
+          isOdia ? 'ଲଗିନ୍ ଆବଶ୍ୟକ' : 'Profile Not Ready',
+          error || (isOdia ? 'ଦୟାକରି ପ୍ରଥମେ ଲଗିନ୍ ସମ୍ପୂର୍ଣ୍ଣ କରନ୍ତୁ।' : 'Please log in with your farmer profile first.')
+        );
+        return;
+      }
+
       setTicketSubject('');
       setTicketDetails('');
-      setSuccessBanner(
-        isOdia
-          ? `ଟିକେଟ୍ #${request.id.toUpperCase()} ଦାଖଲ ହୋଇଛି (${cloudSynced ? 'ଅଫିସ୍ ପୋର୍ଟାଲ୍ ସହିତ ସିଙ୍କ୍' : 'ଅଫଲାଇନ୍ ସେଭ୍'})`
-          : `Ticket #${request.id.toUpperCase()} raised${cloudSynced ? ' & synced to Official Portal' : ' (saved locally)'}`
-      );
+      const msg = isOdia
+        ? `ଟିକେଟ୍ #${request.id.toUpperCase()} ଦାଖଲ ହୋଇଛି (${cloudSynced ? 'ଅଫିସ୍ ପୋର୍ଟାଲ୍ ସହିତ ସିଙ୍କ୍' : 'ଅଫଲାଇନ୍ ସେଭ୍'})`
+        : `Ticket #${request.id.toUpperCase()} raised${cloudSynced ? ' & synced to Official Portal' : ` (saved on device${error ? `: ${error}` : ''})`}`;
+      setSuccessBanner(msg);
+      Alert.alert(isOdia ? 'ଟିକେଟ୍ ଦାଖଲ ହେଲା' : 'Ticket Raised', msg);
       setTimeout(() => setSuccessBanner(''), 5000);
+    } finally {
+      setSubmittingTicket(false);
     }
   };
 
@@ -194,7 +224,7 @@ export default function IrrigationScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleSync} />
         }
       >
-        {/* VIEW 1: WATER REQUESTS & SUPPORT TICKET RAISE */}
+        {/* VIEW 1: SINGLE UNIFIED REQUEST WATER & RAISE TICKET TAB */}
         {activeSegment === 'requests' && (
           <>
             {successBanner ? (
@@ -203,246 +233,267 @@ export default function IrrigationScreen() {
               </View>
             ) : null}
 
-            {/* Sub-switch: Water Request vs Raise Ticket / Electricity Appeal */}
-            <View style={styles.modeSwitchRow}>
-              <TouchableOpacity
-                style={[styles.modePill, requestMode === 'water' && styles.modePillActive]}
-                onPress={() => setRequestMode('water')}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[
-                    styles.modePillText,
-                    requestMode === 'water' && styles.modePillTextActive,
-                  ]}
-                >
-                  💧 {isOdia ? 'ଜଳସେଚନ ଆବେଦନ' : 'Request Water'}
-                </Text>
-              </TouchableOpacity>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                {requestMode === 'water'
+                  ? t.requestIrrigationTitle
+                  : isOdia
+                  ? 'ଟିକେଟ୍ / ବିଦ୍ୟୁତ ଅଭିଯୋଗ'
+                  : 'Raise Support & Electricity Ticket'}
+              </Text>
+              <Text style={styles.cardDesc}>
+                {requestMode === 'water'
+                  ? t.requestSubtitle
+                  : isOdia
+                  ? 'ବିଦ୍ୟୁତ ସମସ୍ୟା, ଭୋଲ୍ଟେଜ୍ କିମ୍ବା ପମ୍ପ ଅଭିଯୋଗ ସିଧାସଳଖ ଅଧିକାରୀଙ୍କ ପୋର୍ଟାଲକୁ ପଠାନ୍ତୁ'
+                  : 'Report feeder outages, voltage drops, billing appeals, or pump issues directly to authorities'}
+              </Text>
 
-              <TouchableOpacity
-                style={[styles.modePill, requestMode === 'ticket' && styles.modePillTicketActive]}
-                onPress={() => setRequestMode('ticket')}
-                activeOpacity={0.85}
-              >
-                <Text
+              {/* Inline Type Selector inside the single card (no extra tab window) */}
+              <Text style={styles.inputLabel}>
+                {isOdia ? 'ଆବେଦନର ପ୍ରକାର' : 'Request Type'}
+              </Text>
+              <View style={styles.inlineTypeRow}>
+                <TouchableOpacity
                   style={[
-                    styles.modePillText,
-                    requestMode === 'ticket' && styles.modePillTextActive,
+                    styles.inlineTypeChip,
+                    requestMode === 'water' && styles.inlineTypeWaterActive,
                   ]}
+                  onPress={() => setRequestMode('water')}
+                  activeOpacity={0.85}
                 >
-                  🎫 {isOdia ? 'ଟିକେଟ୍ / ବିଦ୍ୟୁତ' : 'Raise Ticket'}
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    style={[
+                      styles.inlineTypeText,
+                      requestMode === 'water' && styles.inlineTypeTextActive,
+                    ]}
+                  >
+                    💧 {isOdia ? 'ଜଳସେଚନ ଆବେଦନ' : 'Water Supply'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.inlineTypeChip,
+                    requestMode === 'ticket' && styles.inlineTypeTicketActive,
+                  ]}
+                  onPress={() => setRequestMode('ticket')}
+                  activeOpacity={0.85}
+                >
+                  <Text
+                    style={[
+                      styles.inlineTypeText,
+                      requestMode === 'ticket' && styles.inlineTypeTextActive,
+                    ]}
+                  >
+                    🎫 {isOdia ? 'ଟିକେଟ୍ / ବିଦ୍ୟୁତ' : 'Raise Ticket'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {requestMode === 'water' ? (
+                <>
+                  {/* Pumping Duration (Hours) */}
+                  <Text style={styles.inputLabel}>{t.wateringDuration}</Text>
+                  <View style={styles.hoursRow}>
+                    {['2.0', '3.0', '4.0', '6.0'].map((h) => (
+                      <TouchableOpacity
+                        key={h}
+                        style={[styles.hourChip, hours === h && styles.hourChipActive]}
+                        onPress={() => setHours(h)}
+                      >
+                        <Text
+                          style={[
+                            styles.hourChipText,
+                            hours === h && styles.hourChipTextActive,
+                          ]}
+                        >
+                          {h} hrs
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Custom hours (e.g. 3.5)"
+                    placeholderTextColor={COLORS.textMuted}
+                    value={hours}
+                    onChangeText={setHours}
+                    keyboardType="decimal-pad"
+                  />
+
+                  {/* Estimated Volume Banner */}
+                  <View style={styles.volumeBox}>
+                    <Text style={styles.volumeLabel}>{t.estimatedVolume}</Text>
+                    <Text style={styles.volumeValue}>
+                      {(parseFloat(hours || '0') * 138 * 3600).toLocaleString('en-IN')}{' '}
+                      {t.litres}
+                    </Text>
+                  </View>
+
+                  {/* Urgency Selector */}
+                  <Text style={[styles.inputLabel, { marginTop: 14 }]}>{t.urgencyLevel}</Text>
+                  <View style={styles.urgencyRow}>
+                    {(['routine', 'urgent', 'critical'] as const).map((lvl) => (
+                      <TouchableOpacity
+                        key={lvl}
+                        style={[
+                          styles.urgencyChip,
+                          urgency === lvl && styles.urgencyChipActive,
+                        ]}
+                        onPress={() => setUrgency(lvl)}
+                      >
+                        <Text
+                          style={[
+                            styles.urgencyText,
+                            urgency === lvl && styles.urgencyTextActive,
+                          ]}
+                        >
+                          {lvl === 'routine'
+                            ? t.routineUrgency
+                            : lvl === 'urgent'
+                            ? t.urgentUrgency
+                            : t.criticalUrgency}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {/* Field Observation Notes */}
+                  <Text style={[styles.inputLabel, { marginTop: 14 }]}>{t.fieldNotes}</Text>
+                  <TextInput
+                    style={[styles.input, { height: 72, textAlignVertical: 'top' }]}
+                    placeholder={
+                      isOdia
+                        ? 'ଯଥା: ତଳିଆ କ୍ଷେତରେ ମାଟି ଶୁଖିଲା ଅଛି'
+                        : 'e.g. Soil moisture low in tail plot'
+                    }
+                    placeholderTextColor={COLORS.textMuted}
+                    value={notes}
+                    onChangeText={setNotes}
+                    multiline
+                  />
+
+                  <TouchableOpacity
+                    style={styles.submitBtn}
+                    onPress={handleSubmit}
+                    disabled={submittingWater}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.submitBtnText}>
+                      {submittingWater
+                        ? isOdia
+                          ? 'ପଠାଯାଉଛି...'
+                          : 'Submitting...'
+                        : `${t.submitRequestBtn} →`}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.inputLabel}>
+                    {isOdia ? 'ସମସ୍ୟାର ପ୍ରକାର' : 'Issue Category'}
+                  </Text>
+                  <View style={styles.issueGrid}>
+                    {TICKET_ISSUE_TYPES.map((issue) => (
+                      <TouchableOpacity
+                        key={issue.key}
+                        style={[
+                          styles.issueChip,
+                          ticketIssueType === issue.key && styles.issueChipActive,
+                        ]}
+                        onPress={() => setTicketIssueType(issue.key)}
+                      >
+                        <Text
+                          style={[
+                            styles.issueChipText,
+                            ticketIssueType === issue.key && styles.issueChipTextActive,
+                          ]}
+                        >
+                          {isOdia ? issue.labelOr : issue.labelEn}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.inputLabel}>{t.urgencyLevel}</Text>
+                  <View style={styles.urgencyRow}>
+                    {(['routine', 'urgent', 'critical'] as const).map((lvl) => (
+                      <TouchableOpacity
+                        key={lvl}
+                        style={[
+                          styles.urgencyChip,
+                          ticketUrgency === lvl && styles.urgencyChipActive,
+                        ]}
+                        onPress={() => setTicketUrgency(lvl)}
+                      >
+                        <Text
+                          style={[
+                            styles.urgencyText,
+                            ticketUrgency === lvl && styles.urgencyTextActive,
+                          ]}
+                        >
+                          {lvl === 'routine'
+                            ? t.routineUrgency
+                            : lvl === 'urgent'
+                            ? t.urgentUrgency
+                            : t.criticalUrgency}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.inputLabel}>
+                    {isOdia ? 'ଶୀର୍ଷକ' : 'Subject / Short Title'}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={
+                      isOdia
+                        ? 'ଯଥା: ସକାଳ ୬ଟାରୁ ଫିଡର୍ ବିଦ୍ୟୁତ ନାହିଁ'
+                        : 'e.g. Feeder tripped since 6 AM near Kalamati pump'
+                    }
+                    placeholderTextColor={COLORS.textMuted}
+                    value={ticketSubject}
+                    onChangeText={setTicketSubject}
+                  />
+
+                  <Text style={styles.inputLabel}>
+                    {isOdia ? 'ସମ୍ପୂର୍ଣ୍ଣ ବିବରଣୀ' : 'Detailed Description'}
+                  </Text>
+                  <TextInput
+                    style={[styles.input, { height: 84, textAlignVertical: 'top' }]}
+                    placeholder={
+                      isOdia
+                        ? 'ମିଟର ନମ୍ବର, ବିଲ୍ ତ୍ରୁଟି କିମ୍ବା ପମ୍ପ ସମସ୍ୟା ଲେଖନ୍ତୁ...'
+                        : 'Include meter/feeder details, bill unit discrepancy, or pump issue...'
+                    }
+                    placeholderTextColor={COLORS.textMuted}
+                    value={ticketDetails}
+                    onChangeText={setTicketDetails}
+                    multiline
+                  />
+
+                  <TouchableOpacity
+                    style={[styles.submitBtn, { backgroundColor: '#1E231C' }]}
+                    onPress={handleTicketSubmit}
+                    disabled={submittingTicket}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.submitBtnText}>
+                      {submittingTicket
+                        ? isOdia
+                          ? 'ପଠାଯାଉଛି...'
+                          : 'Submitting...'
+                        : isOdia
+                        ? 'ଟିକେଟ୍ ଦାଖଲ କରନ୍ତୁ →'
+                        : 'Raise Ticket to Authority →'}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
-
-            {requestMode === 'water' ? (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>{t.requestIrrigationTitle}</Text>
-                <Text style={styles.cardDesc}>{t.requestSubtitle}</Text>
-
-                {/* Pumping Duration (Hours) */}
-                <Text style={styles.inputLabel}>{t.wateringDuration}</Text>
-                <View style={styles.hoursRow}>
-                  {['2.0', '3.0', '4.0', '6.0'].map((h) => (
-                    <TouchableOpacity
-                      key={h}
-                      style={[styles.hourChip, hours === h && styles.hourChipActive]}
-                      onPress={() => setHours(h)}
-                    >
-                      <Text
-                        style={[
-                          styles.hourChipText,
-                          hours === h && styles.hourChipTextActive,
-                        ]}
-                      >
-                        {h} hrs
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <TextInput
-                  style={styles.input}
-                  placeholder="Custom hours (e.g. 3.5)"
-                  placeholderTextColor={COLORS.textMuted}
-                  value={hours}
-                  onChangeText={setHours}
-                  keyboardType="decimal-pad"
-                />
-
-                {/* Estimated Volume Banner */}
-                <View style={styles.volumeBox}>
-                  <Text style={styles.volumeLabel}>{t.estimatedVolume}</Text>
-                  <Text style={styles.volumeValue}>
-                    {(parseFloat(hours || '0') * 138 * 3600).toLocaleString('en-IN')}{' '}
-                    {t.litres}
-                  </Text>
-                </View>
-
-                {/* Urgency Selector */}
-                <Text style={[styles.inputLabel, { marginTop: 14 }]}>{t.urgencyLevel}</Text>
-                <View style={styles.urgencyRow}>
-                  {(['routine', 'urgent', 'critical'] as const).map((lvl) => (
-                    <TouchableOpacity
-                      key={lvl}
-                      style={[
-                        styles.urgencyChip,
-                        urgency === lvl && styles.urgencyChipActive,
-                      ]}
-                      onPress={() => setUrgency(lvl)}
-                    >
-                      <Text
-                        style={[
-                          styles.urgencyText,
-                          urgency === lvl && styles.urgencyTextActive,
-                        ]}
-                      >
-                        {lvl === 'routine'
-                          ? t.routineUrgency
-                          : lvl === 'urgent'
-                          ? t.urgentUrgency
-                          : t.criticalUrgency}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* Field Observation Notes */}
-                <Text style={[styles.inputLabel, { marginTop: 14 }]}>{t.fieldNotes}</Text>
-                <TextInput
-                  style={[styles.input, { height: 72, textAlignVertical: 'top' }]}
-                  placeholder={
-                    isOdia
-                      ? 'ଯଥା: ତଳିଆ କ୍ଷେତରେ ମାଟି ଶୁଖିଲା ଅଛି'
-                      : 'e.g. Soil moisture low in tail plot'
-                  }
-                  placeholderTextColor={COLORS.textMuted}
-                  value={notes}
-                  onChangeText={setNotes}
-                  multiline
-                />
-
-                <TouchableOpacity
-                  style={styles.submitBtn}
-                  onPress={handleSubmit}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.submitBtnText}>{t.submitRequestBtn} →</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>
-                  {isOdia ? 'ଟିକେଟ୍ / ବିଦ୍ୟୁତ ଅଭିଯୋଗ' : 'Raise Support & Electricity Ticket'}
-                </Text>
-                <Text style={styles.cardDesc}>
-                  {isOdia
-                    ? 'ବିଦ୍ୟୁତ ସମସ୍ୟା, ଭୋଲ୍ଟେଜ୍ କିମ୍ବା ପମ୍ପ ଅଭିଯୋଗ ସିଧାସଳଖ ଅଧିକାରୀଙ୍କ ପୋର୍ଟାଲକୁ ପଠାନ୍ତୁ'
-                    : 'Report feeder outages, voltage drops, billing appeals, or pump issues directly to authorities (auto-escalates if unresolved)'}
-                </Text>
-
-                <Text style={styles.inputLabel}>
-                  {isOdia ? 'ସମସ୍ୟାର ପ୍ରକାର' : 'Issue Category'}
-                </Text>
-                <View style={styles.issueGrid}>
-                  {TICKET_ISSUE_TYPES.map((issue) => (
-                    <TouchableOpacity
-                      key={issue.key}
-                      style={[
-                        styles.issueChip,
-                        ticketIssueType === issue.key && styles.issueChipActive,
-                      ]}
-                      onPress={() => setTicketIssueType(issue.key)}
-                    >
-                      <Text
-                        style={[
-                          styles.issueChipText,
-                          ticketIssueType === issue.key && styles.issueChipTextActive,
-                        ]}
-                      >
-                        {isOdia ? issue.labelOr : issue.labelEn}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <Text style={styles.inputLabel}>{t.urgencyLevel}</Text>
-                <View style={styles.urgencyRow}>
-                  {(['routine', 'urgent', 'critical'] as const).map((lvl) => (
-                    <TouchableOpacity
-                      key={lvl}
-                      style={[
-                        styles.urgencyChip,
-                        ticketUrgency === lvl && styles.urgencyChipActive,
-                      ]}
-                      onPress={() => setTicketUrgency(lvl)}
-                    >
-                      <Text
-                        style={[
-                          styles.urgencyText,
-                          ticketUrgency === lvl && styles.urgencyTextActive,
-                        ]}
-                      >
-                        {lvl === 'routine'
-                          ? t.routineUrgency
-                          : lvl === 'urgent'
-                          ? t.urgentUrgency
-                          : t.criticalUrgency}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <Text style={styles.inputLabel}>
-                  {isOdia ? 'ଶୀର୍ଷକ' : 'Subject / Short Title'}
-                </Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder={
-                    isOdia
-                      ? 'ଯଥା: ସକାଳ ୬ଟାରୁ ଫିଡର୍ ବିଦ୍ୟୁତ ନାହିଁ'
-                      : 'e.g. Feeder tripped since 6 AM near Kalamati pump'
-                  }
-                  placeholderTextColor={COLORS.textMuted}
-                  value={ticketSubject}
-                  onChangeText={setTicketSubject}
-                />
-
-                <Text style={styles.inputLabel}>
-                  {isOdia ? 'ସମ୍ପୂର୍ଣ୍ଣ ବିବରଣୀ' : 'Detailed Description'}
-                </Text>
-                <TextInput
-                  style={[styles.input, { height: 84, textAlignVertical: 'top' }]}
-                  placeholder={
-                    isOdia
-                      ? 'ମିଟର ନମ୍ବର, ବିଲ୍ ତ୍ରୁଟି କିମ୍ବା ପମ୍ପ ସମସ୍ୟା ଲେଖନ୍ତୁ...'
-                      : 'Include meter/feeder details, bill unit discrepancy, or pump issue...'
-                  }
-                  placeholderTextColor={COLORS.textMuted}
-                  value={ticketDetails}
-                  onChangeText={setTicketDetails}
-                  multiline
-                />
-
-                <TouchableOpacity
-                  style={[styles.submitBtn, { backgroundColor: '#1E231C' }]}
-                  onPress={handleTicketSubmit}
-                  disabled={submittingTicket}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.submitBtnText}>
-                    {submittingTicket
-                      ? isOdia
-                        ? 'ପଠାଯାଉଛି...'
-                        : 'Submitting...'
-                      : isOdia
-                      ? 'ଟିକେଟ୍ ଦାଖଲ କରନ୍ତୁ →'
-                      : 'Raise Ticket to Authority →'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
 
             {/* Live Request & Ticket Status Section */}
             <View style={styles.card}>
@@ -1216,34 +1267,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#123D2C',
   },
-  modeSwitchRow: {
+  inlineTypeRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 12,
+    gap: 8,
+    marginBottom: 14,
   },
-  modePill: {
+  inlineTypeChip: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#F6F4EB',
     borderWidth: 1,
     borderColor: COLORS.cardBorder,
-    borderRadius: 16,
-    paddingVertical: 10,
     alignItems: 'center',
   },
-  modePillActive: {
+  inlineTypeWaterActive: {
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
   },
-  modePillTicketActive: {
+  inlineTypeTicketActive: {
     backgroundColor: '#1E231C',
     borderColor: '#1E231C',
   },
-  modePillText: {
-    fontSize: 13,
+  inlineTypeText: {
+    fontSize: 12,
     fontWeight: '700',
     color: COLORS.textSecondary,
   },
-  modePillTextActive: {
+  inlineTypeTextActive: {
     color: '#FFFFFF',
   },
   issueGrid: {

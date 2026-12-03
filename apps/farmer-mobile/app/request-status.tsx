@@ -28,18 +28,22 @@ export default function RequestStatusScreen() {
 
   const handleSync = useCallback(async () => {
     setRefreshing(true);
-    const ok = await refreshRequestsFromCloud();
-    if (ok) {
-      setLastSyncedAt(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      );
+    try {
+      const ok = await refreshRequestsFromCloud();
+      if (ok) {
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        );
+      }
+    } finally {
+      setRefreshing(false);
     }
-    setRefreshing(false);
   }, [refreshRequestsFromCloud]);
 
   useEffect(() => {
     void handleSync();
-  }, [handleSync]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const filteredRequests = requests.filter((r) => {
     if (filter === 'water') return r.requestCategory !== 'electricity';
