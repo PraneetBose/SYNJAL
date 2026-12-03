@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# React Native / Expo / Android Build Artifacts
+.expo/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+apps/**/android/.gradle/
+apps/**/android/build/
+apps/**/android/app/build/
+apps/**/android/.cxx/
+*.apk.idsig
+
+# Keep primary root SYNJAL-Farmer-Release.apk tracked; ignore duplicate build copies
+JalSetu-Farmer-Release.apk
+apps/farmer-mobile/release/
+
+# Environment & Secrets (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+
+# Supabase temp caches
+supabase/.temp/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# macOS / External Drive Metadata
+.DS_Store
+**/.DS_Store
+._*
+**/._*
+*.pem
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo

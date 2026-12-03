@@ -1,0 +1,34 @@
+{
+  "name": "jalsetu-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JalSetu - Intelligent Lift Irrigation Management, Pump Optimization & Water-Energy Audit Platform",
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "edge/*"
+  ],
+  "scripts": {
+    "web:dev": "npm --prefix apps/official-web run dev",
+    "web:build": "npm --prefix apps/official-web run build",
+    "mobile:start": "npm --prefix apps/farmer-mobile run start",
+    "mobile:build:apk": "cd apps/farmer-mobile && npx eas-cli build -p android --profile preview",
+    "mobile:android": "npm --prefix apps/farmer-mobile run android",
+    "edge:simulator": "node edge/simulator/edge-simulator.js",
+    "test": "node --experimental-strip-types --test test/jalsetu.test.mjs"
+  },
+  "keywords": [
+    "jalsetu",
+    "odisha",
+    "lift-irrigation",
+    "pump-optimization",
+    "water-energy-audit",
+    "satellite-agriculture",
+    "iot-edge"
+  ],
+  "author": "JalSetu Engineering Team",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "expo-location": "~18.0.4"
+  }
+}
