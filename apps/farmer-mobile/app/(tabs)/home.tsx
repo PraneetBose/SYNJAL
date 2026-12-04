@@ -21,6 +21,10 @@ import { useFarmerData } from '../../src/services/storage';
 import { COLORS } from '../../src/theme/colors';
 import { getFormattedCurrentDate, getTimeGreeting } from '../../src/theme/i18n';
 import { useLiveEnergyTicker, buildSparklinePath } from '../../src/services/energyTicker';
+import {
+  useLiveSoilMoisture,
+  formatSensorAge,
+} from '../../src/services/soilSensorService';
 
 interface DaySchedule {
   date: Date;
@@ -59,6 +63,19 @@ export default function HomeScreen() {
   // Live 1x1 Electric Unit & Bill Ticker
   const ticker = useLiveEnergyTicker();
   const tickerPulse = useRef(new Animated.Value(1)).current;
+
+  // Live ESP32 Soil Moisture Sensor Feed
+  const {
+    reading: soilReading,
+    isLive: isSoilLive,
+    pairedDeviceId,
+    updatePairedDevice,
+    refresh: refreshSoil,
+  } = useLiveSoilMoisture(session?.farmerId);
+  const [sensorModalVisible, setSensorModalVisible] = useState(false);
+  const [deviceIdInput, setDeviceIdInput] = useState('ESP32-SOIL-01');
+  const displaySoilPct = soilReading ? soilReading.moisturePercent : 29;
+  const isDrySoil = soilReading ? soilReading.isDryAlert || soilReading.moisturePercent < 30 : false;
   useEffect(() => {
     Animated.sequence([
       Animated.timing(tickerPulse, { toValue: 1.05, duration: 160, useNativeDriver: true }),
@@ -574,26 +591,42 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* CARD 3: SOIL MOISTURE GAUGE CARD (Matches Reference Image) */}
+        {/* CARD 3: LIVE SOIL MOISTURE GAUGE CARD (ESP32 Hardware + Sentinel-2 Fallback) */}
         <View style={styles.whiteCard}>
           <View style={styles.cardHeader}>
             <View style={styles.indicatorTitleRow}>
               <Text style={{ fontSize: 16, marginRight: 6 }}>🌱</Text>
               <Text style={styles.cardHeaderLabel}>{t.soilMoistureTitle}</Text>
             </View>
-            <Text style={styles.menuDots}>•••</Text>
+            <TouchableOpacity
+              onPress={() => {
+                setDeviceIdInput(pairedDeviceId);
+                setSensorModalVisible(true);
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={styles.menuDots}>•••</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Scale Labels */}
           <View style={styles.gaugeScaleRow}>
-            <Text style={styles.scaleLabel}>32%</Text>
-            <Text style={styles.scaleLabel}>26%</Text>
-            <Text style={[styles.scaleLabel, styles.scaleLabelActive]}>29%</Text>
+            <Text style={styles.scaleLabel}>0%</Text>
             <Text style={styles.scaleLabel}>25%</Text>
-            <Text style={styles.scaleLabel}>31%</Text>
+            <Text
+              style={[
+                styles.scaleLabel,
+                styles.scaleLabelActive,
+                isDrySoil && { color: '#C0392B' },
+              ]}
+            >
+              {displaySoilPct}%
+            </Text>
+            <Text style={styles.scaleLabel}>75%</Text>
+            <Text style={styles.scaleLabel}>100%</Text>
           </View>
 
-          {/* Center Indicator Line with Distribution Bars */}
+          {/* Dynamic Indicator Line with Distribution Bars */}
           <View style={styles.gaugeGraphicContainer}>
             <View style={styles.gaugeBarBackground}>
               <View style={[styles.gaugeTick, { height: 12 }]} />
@@ -601,10 +634,25 @@ export default function HomeScreen() {
               <View style={[styles.gaugeTick, { height: 10 }]} />
               <View style={[styles.gaugeTick, { height: 22 }]} />
               <View style={[styles.gaugeTick, { height: 14 }]} />
-              {/* Highlight Pin */}
-              <View style={styles.centerIndicatorPin}>
-                <View style={styles.pinHead} />
-                <View style={styles.pinLine} />
+              {/* Highlight Pin mapped dynamically across 4% - 96% */}
+              <View
+                style={[
+                  styles.centerIndicatorPin,
+                  { left: `${Math.max(4, Math.min(96, displaySoilPct))}%` },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.pinHead,
+                    { backgroundColor: isDrySoil ? '#C0392B' : '#23865A' },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.pinLine,
+                    { backgroundColor: isDrySoil ? '#C0392B' : '#23865A' },
+                  ]}
+                />
               </View>
               <View style={[styles.gaugeTick, { height: 18 }]} />
               <View style={[styles.gaugeTick, { height: 12 }]} />
@@ -613,12 +661,58 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* Satellite Proxy Badge */}
-          <View style={styles.satelliteBadge}>
-            <Text style={styles.satelliteText}>
-              🛰️ Calibrated via Sentinel-2 (NDVI: {satellite?.ndvi || '0.68'})
-            </Text>
+          {/* Live Sensor vs Satellite Proxy Badge */}
+          <View style={styles.soilFooterRow}>
+            <View
+              style={[
+                styles.satelliteBadge,
+                soilReading && isSoilLive && { backgroundColor: '#E0F2E9' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.satelliteText,
+                  soilReading && isSoilLive && { color: '#123D2C', fontWeight: '700' },
+                ]}
+              >
+                {soilReading
+                  ? `${isSoilLive ? '🟢 LIVE' : '🟡 LAST'} ${soilReading.deviceId} • ${formatSensorAge(
+                      soilReading.recordedAt,
+                      isOdia
+                    )} (ADC ${soilReading.rawAdc})`
+                  : `🛰️ Calibrated via Sentinel-2 (NDVI: ${satellite?.ndvi || '0.68'})`}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.soilRefreshChip}
+              onPress={() => void refreshSoil()}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.soilRefreshText}>↻</Text>
+            </TouchableOpacity>
           </View>
+
+          {isDrySoil && soilReading ? (
+            <TouchableOpacity
+              style={styles.dryAlertBar}
+              onPress={() => {
+                setNotes(
+                  `Live soil probe alert (${soilReading.deviceId}): ${soilReading.moisturePercent}% moisture`
+                );
+                setUrgency('urgent');
+                setModalVisible(true);
+              }}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.dryAlertText}>
+                ⚠️{' '}
+                {isOdia
+                  ? `ମାଟି ଶୁଖିଲା (${soilReading.moisturePercent}%) — ଜଳ ଆବେଦନ କରନ୍ତୁ →`
+                  : `Dry Soil Detected (${soilReading.moisturePercent}%) — Request Water →`}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* CARD 4: INTERACTIVE SCROLLABLE CALENDAR & AGRICULTURAL ACTIVITIES */}
@@ -1008,6 +1102,56 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* ESP32 SOIL SENSOR PAIRING MODAL */}
+      <Modal
+        visible={sensorModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSensorModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>
+              {isOdia ? 'ମୃତ୍ତିକା ସେନ୍ସର ଯୋଡ଼ନ୍ତୁ' : 'Pair ESP32 Soil Sensor'}
+            </Text>
+            <Text style={styles.modalSub}>
+              {isOdia
+                ? 'ଆପଣଙ୍କ ESP32 ଡିଭାଇସ୍ ID ପ୍ରବେଶ କରନ୍ତୁ (ଯଥା: ESP32-SOIL-01)'
+                : 'Enter the Device ID flashed on your ESP32 board (default: ESP32-SOIL-01)'}
+            </Text>
+
+            <Text style={styles.modalLabel}>Device ID</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="ESP32-SOIL-01"
+              placeholderTextColor={COLORS.textMuted}
+              value={deviceIdInput}
+              onChangeText={setDeviceIdInput}
+              autoCapitalize="characters"
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setSensorModalVisible(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.modalSubmitBtn}
+                onPress={() => {
+                  void updatePairedDevice(deviceIdInput);
+                  setSensorModalVisible(false);
+                }}
+              >
+                <Text style={styles.modalSubmitText}>Save & Sync</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1374,6 +1518,41 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  soilFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  soilRefreshChip: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: '#F6F4EB',
+    borderWidth: 1,
+    borderColor: COLORS.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  soilRefreshText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  dryAlertBar: {
+    marginTop: 10,
+    backgroundColor: '#FDEEE9',
+    borderWidth: 1,
+    borderColor: '#F5C6BE',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  dryAlertText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#C0392B',
   },
   // Calendar Strip & Activity Drawer Styles
   calendarMonthLabel: {
