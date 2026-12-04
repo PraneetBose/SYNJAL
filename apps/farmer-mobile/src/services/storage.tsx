@@ -26,10 +26,18 @@ import { generateUniqueFarmerId } from './emailAuthService';
 import { useLiveWeather, type LiveWeatherState } from './weatherService';
 import { useLiveSoilMoisture, type SoilSensorReading } from './soilSensorService';
 import {
-  evaluateIrrigationRecommendation,
-  explainRecommendationBilingual,
-  SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT,
+  useSchemeMonitoring,
+  loadAdvisorNotificationPrefs,
+  saveAdvisorNotificationPrefs,
+  type SchemeMonitoringState,
+} from './schemeMonitoringService';
+import {
+  evaluateSmartWaterAdvisor,
+  evaluateSmartAdvisorNotifications,
+  DEFAULT_ADVISOR_NOTIFICATION_PREFS,
   type RuleBasedRecommendation,
+  type SmartWaterAdvisorReport,
+  type AdvisorNotificationPreferences,
 } from '../shared/irrigation-engine/index.ts';
 import {
   MobileFarmerSession,
@@ -59,8 +67,12 @@ interface FarmerContextType {
   pairedSoilDeviceId: string;
   updatePairedSoilDevice: (deviceId: string) => Promise<void>;
   refreshSoilReading: () => Promise<void>;
+  schemeMonitoring: SchemeMonitoringState;
+  waterAdvisorReport: SmartWaterAdvisorReport | null;
+  advisorPrefs: AdvisorNotificationPreferences;
+  updateAdvisorPrefs: (next: AdvisorNotificationPreferences) => Promise<void>;
   ruleRecommendation: RuleBasedRecommendation | null;
-  recommendationExplanation: ReturnType<typeof explainRecommendationBilingual> | null;
+  recommendationExplanation: SmartWaterAdvisorReport['explanation'] | null;
   satellite: SatelliteObservation;
   satelliteObs: SatelliteObservation;
   notifications: NotificationItem[];
@@ -124,14 +136,27 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isOnline] = useState<boolean>(true);
 
   const soilState = useLiveSoilMoisture(session?.farmerId);
+  const schemeMonitoring = useSchemeMonitoring(session?.associatedSchemeId);
   const liveWeather = useLiveWeather(
     farm?.coordinates?.latitude,
     farm?.coordinates?.longitude,
     session?.district || 'Sambalpur'
   );
-  const lastDryAlertAtRef = useRef<number>(0);
+  const [advisorPrefs, setAdvisorPrefs] = useState<AdvisorNotificationPreferences>(
+    DEFAULT_ADVISOR_NOTIFICATION_PREFS
+  );
+  const lastAdvisorCheckRef = useRef<number>(0);
 
-  const ruleRecommendation = useMemo<RuleBasedRecommendation | null>(() => {
+  useEffect(() => {
+    void loadAdvisorNotificationPrefs().then(setAdvisorPrefs);
+  }, []);
+
+  const updateAdvisorPrefs = useCallback(async (next: AdvisorNotificationPreferences) => {
+    setAdvisorPrefs(next);
+    await saveAdvisorNotificationPrefs(next);
+  }, []);
+
+  const waterAdvisorReport = useMemo<SmartWaterAdvisorReport | null>(() => {
     if (!session || !farm || !crop) return null;
 
     const matchedScheme = ODISHA_LIFT_SCHEMES.find(
@@ -145,31 +170,16 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (r) => r.requestCategory !== 'electricity' && r.status === 'approved'
     );
 
-    return evaluateIrrigationRecommendation({
-      farmerId: session.farmerId,
-      farmId: farm.id,
-      plotId: farm.plots[0]?.id || 'plot_1',
-      district: session.district || 'Sambalpur',
-      block: session.block,
-      plotAreaAcres: farm.totalAreaAcres || 1,
-      soilType: farm.plots?.[0]?.soilType || 'Sandy Loam',
-      cropId: crop.cropId,
-      cropName: crop.cropName,
-      sowingDate: crop.sowingDate,
-      lastIrrigationAtIso: latestWaterReq?.submittedAt || null,
-      soilMoisturePercent: soilState.reading ? soilState.reading.moisturePercent : null,
-      soilMoistureRecordedAtIso: soilState.reading ? soilState.reading.recordedAt : null,
-      recentRainfallMm:
-        liveWeather.status === 'live' ? liveWeather.recentRainfallMm : null,
-      forecastRainfall24hMm:
-        liveWeather.status === 'live' ? liveWeather.forecastRainfall24hMm : null,
-      forecastPrecipitationProbPct:
-        liveWeather.status === 'live' ? liveWeather.forecastPrecipitationProbPct : null,
-      et0MmPerDay: liveWeather.status === 'live' ? liveWeather.todayEt0MmPerDay : null,
-      schemeId: session.associatedSchemeId,
-      schemeName: session.schemeName,
-      isMegaLiftScheme: isMegaLift,
-      pumps: matchedScheme
+    const schemePumps =
+      schemeMonitoring.pumps.length > 0
+        ? schemeMonitoring.pumps.map((p) => ({
+            pumpId: p.pumpId,
+            pumpName: p.pumpName,
+            status: p.status,
+            ratingKw: p.ratingKw,
+            flowRateLps: p.flowRateLps,
+          }))
+        : matchedScheme
         ? matchedScheme.pumps.map((p) => ({
             pumpId: p.id,
             pumpName: p.name,
@@ -177,9 +187,78 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ratingKw: p.ratingKw,
             flowRateLps: p.flowRateLps,
           }))
+        : undefined;
+
+    const audit = schemeMonitoring.latestAudit;
+    const measuredPumpWithEnergy = schemeMonitoring.pumps.find(
+      (p) => !p.isSimulated && p.cumulativeEnergyKwh !== null && p.cumulativeEnergyKwh > 0
+    );
+
+    return evaluateSmartWaterAdvisor({
+      irrigationInput: {
+        farmerId: session.farmerId,
+        farmId: farm.id,
+        plotId: farm.plots[0]?.id || 'plot_1',
+        district: session.district || 'Sambalpur',
+        block: session.block,
+        plotAreaAcres: farm.totalAreaAcres || 1,
+        soilType: farm.plots?.[0]?.soilType || 'Sandy Loam',
+        cropId: crop.cropId,
+        cropName: crop.cropName,
+        sowingDate: crop.sowingDate,
+        lastIrrigationAtIso: latestWaterReq?.submittedAt || null,
+        soilMoisturePercent: soilState.reading ? soilState.reading.moisturePercent : null,
+        soilMoistureRecordedAtIso: soilState.reading ? soilState.reading.recordedAt : null,
+        recentRainfallMm:
+          liveWeather.status === 'live' ? liveWeather.recentRainfallMm : null,
+        forecastRainfall24hMm:
+          liveWeather.status === 'live' ? liveWeather.forecastRainfall24hMm : null,
+        forecastPrecipitationProbPct:
+          liveWeather.status === 'live' ? liveWeather.forecastPrecipitationProbPct : null,
+        et0MmPerDay: liveWeather.status === 'live' ? liveWeather.todayEt0MmPerDay : null,
+        schemeId: session.associatedSchemeId,
+        schemeName: session.schemeName,
+        isMegaLiftScheme: isMegaLift,
+        pumps: schemePumps,
+        farmerUrgency: requests[0]?.urgency || 'routine',
+        maxSensorStaleMinutes: 30,
+      },
+      waterLossInput: audit
+        ? {
+            schemeId: audit.schemeId,
+            schemeName: session.schemeName,
+            periodStart: audit.periodStart,
+            periodEnd: audit.periodEnd,
+            waterPumpedLitres: audit.waterPumpedLitres,
+            waterDeliveredLitres: audit.waterDeliveredLitres,
+            auditClassification: audit.auditClassification,
+            isSimulated: audit.isSimulated,
+            recordedAtIso: audit.recordedAtIso,
+          }
+        : {
+            schemeId: session.associatedSchemeId,
+            schemeName: session.schemeName,
+          },
+      energyInput: audit
+        ? {
+            measuredEnergyKwh: audit.energyConsumedKwh,
+            measuredElectricityCostInr: audit.electricityCostInr,
+            waterPumpedLitres: audit.waterPumpedLitres,
+            waterDeliveredLitres: audit.waterDeliveredLitres,
+            isSimulated: audit.isSimulated,
+            recordedAtIso: audit.recordedAtIso,
+          }
+        : measuredPumpWithEnergy
+        ? {
+            measuredEnergyKwh: measuredPumpWithEnergy.cumulativeEnergyKwh,
+            pumpRatingKw: measuredPumpWithEnergy.ratingKw,
+            pumpFlowRateLps: measuredPumpWithEnergy.flowRateLps,
+            isSimulated: measuredPumpWithEnergy.isSimulated,
+            recordedAtIso: measuredPumpWithEnergy.timestamp,
+          }
         : undefined,
-      farmerUrgency: requests[0]?.urgency || 'routine',
-      maxSensorStaleMinutes: 30,
+      soilSensorTimestamp: soilState.reading?.recordedAt || null,
+      weatherTimestamp: liveWeather.payload?.lastUpdated || null,
     });
   }, [
     session,
@@ -187,65 +266,73 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     crop,
     requests,
     soilState.reading,
+    schemeMonitoring.latestAudit,
+    schemeMonitoring.pumps,
     liveWeather.status,
     liveWeather.recentRainfallMm,
     liveWeather.forecastRainfall24hMm,
     liveWeather.forecastPrecipitationProbPct,
     liveWeather.todayEt0MmPerDay,
+    liveWeather.payload?.lastUpdated,
   ]);
 
-  const recommendationExplanation = useMemo(
-    () => (ruleRecommendation ? explainRecommendationBilingual(ruleRecommendation) : null),
-    [ruleRecommendation]
-  );
+  const ruleRecommendation = waterAdvisorReport?.recommendation ?? null;
+  const recommendationExplanation = waterAdvisorReport?.explanation ?? null;
 
-  // Soil moisture < 30% automatic deterministic notification alert (30-min debounce)
+  // Deterministic Smart Advisor Notifications (enforces cooldowns, user preferences & strict sensor/telemetry quality guards)
   useEffect(() => {
-    const reading = soilState.reading;
     const activeSession = latestStateRef.current.session;
     const activeFarm = latestStateRef.current.farm;
     const activeCrop = latestStateRef.current.crop;
     const activeProfile = latestStateRef.current.farmerProfile;
-    if (!reading || !activeSession || !activeFarm || !activeCrop || !activeProfile) return;
-
-    const isFresh =
-      Date.now() - new Date(reading.recordedAt).getTime() <= 15 * 60 * 1000;
-    if (!isFresh || reading.moisturePercent >= SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT) return;
-
-    const nowMs = Date.now();
-    if (nowMs - lastDryAlertAtRef.current < 30 * 60 * 1000) return;
-
-    const recentExisting = latestStateRef.current.notifications.find(
-      (n) =>
-        n.id.startsWith('notif_dry_') &&
-        nowMs - new Date(n.createdAt).getTime() < 30 * 60 * 1000
-    );
-    if (recentExisting) {
-      lastDryAlertAtRef.current = nowMs;
+    if (!waterAdvisorReport || !activeSession || !activeFarm || !activeCrop || !activeProfile) {
       return;
     }
 
-    lastDryAlertAtRef.current = nowMs;
-    const nowIso = new Date(nowMs).toISOString();
-    const estCostText = ruleRecommendation?.costEstimate
-      ? ` Est. ${ruleRecommendation.costEstimate.discom} power cost: ₹${ruleRecommendation.costEstimate.estimatedElectricityCostInr}.`
-      : '';
-    const dryNotif: NotificationItem = {
-      id: `notif_dry_${Math.floor(nowMs / 60000)}`,
+    const nowMs = Date.now();
+    if (nowMs - lastAdvisorCheckRef.current < 30 * 1000) return;
+    lastAdvisorCheckRef.current = nowMs;
+
+    const reading = soilState.reading;
+    const sensorLiveAndFresh = Boolean(
+      reading && Date.now() - Date.parse(reading.recordedAt) <= 15 * 60 * 1000
+    );
+
+    const newCandidates = evaluateSmartAdvisorNotifications({
+      recommendation: waterAdvisorReport.recommendation,
+      waterLoss: waterAdvisorReport.waterLoss,
+      energyAnalytics: waterAdvisorReport.energyAnalytics,
+      sensorLiveAndFresh,
+      weatherLive: liveWeather.status === 'live',
+      soilMoisturePercent: reading ? reading.moisturePercent : null,
+      cropName: activeCrop.cropName,
+      preferences: advisorPrefs,
+      existingNotifications: latestStateRef.current.notifications.map((n) => ({
+        id: n.id,
+        createdAt: n.createdAt,
+      })),
+      nowIso: new Date(nowMs).toISOString(),
+    });
+
+    if (newCandidates.length === 0) return;
+
+    const mappedNotifs: NotificationItem[] = newCandidates.map((c) => ({
+      id: c.id,
       recipientUserId: activeSession.farmerId,
       recipientRole: 'farmer',
-      title: `Low Soil Moisture Alert (${reading.moisturePercent.toFixed(0)}%)`,
-      odiaTitle: `ମାଟି ଆର୍ଦ୍ରତା କମ୍ ସତର୍କତା (${reading.moisturePercent.toFixed(0)}%)`,
-      message: `Sensor ${reading.deviceId} reported ${reading.moisturePercent.toFixed(0)}% soil moisture (<${SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT}% threshold) in ${activeCrop.cropName}.${estCostText} Open Water Requests for approval.`,
-      odiaMessage: `ସେନ୍ସର ${reading.deviceId} ରୁ ମାଟି ଆର୍ଦ୍ରତା ${reading.moisturePercent.toFixed(0)}% (<${SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT}%) ଚିହ୍ନଟ ହୋଇଛି। ଜଳସେଚନ ଆବେଦନ କରନ୍ତୁ।`,
-      type: 'warning',
-      createdAt: nowIso,
+      title: c.title,
+      odiaTitle: c.odiaTitle,
+      message: c.message,
+      odiaMessage: c.odiaMessage,
+      type: c.type,
+      createdAt: c.createdAt,
       read: false,
-    };
+    }));
 
+    const existingIds = new Set(mappedNotifs.map((m) => m.id));
     const nextNotifications = [
-      dryNotif,
-      ...latestStateRef.current.notifications.filter((n) => n.id !== dryNotif.id),
+      ...mappedNotifs,
+      ...latestStateRef.current.notifications.filter((n) => !existingIds.has(n.id)),
     ];
     setNotifications(nextNotifications);
     void saveActiveSessionFile({
@@ -255,10 +342,12 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       crop: activeCrop,
       requests: latestStateRef.current.requests,
       notifications: nextNotifications,
-      updatedAt: nowIso,
+      updatedAt: new Date(nowMs).toISOString(),
     });
-    void pushNotificationToSupabase(activeSession.farmerId, dryNotif);
-  }, [soilState.reading, ruleRecommendation]);
+    for (const notif of mappedNotifs) {
+      void pushNotificationToSupabase(activeSession.farmerId, notif);
+    }
+  }, [waterAdvisorReport, soilState.reading, liveWeather.status, advisorPrefs]);
 
   const latestStateRef = useRef({
     session,
@@ -802,6 +891,10 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pairedSoilDeviceId: soilState.pairedDeviceId,
         updatePairedSoilDevice: soilState.updatePairedDevice,
         refreshSoilReading: () => soilState.refresh(),
+        schemeMonitoring,
+        waterAdvisorReport,
+        advisorPrefs,
+        updateAdvisorPrefs,
         ruleRecommendation,
         recommendationExplanation,
         satellite,

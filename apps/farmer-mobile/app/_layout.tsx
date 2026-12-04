@@ -25,6 +25,7 @@ export default function RootLayout() {
           <Stack.Screen name="energy-ticker" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="request-status" />
+          <Stack.Screen name="water-advisor" />
         </Stack>
       </FarmerProvider>
     </SafeAreaProvider>

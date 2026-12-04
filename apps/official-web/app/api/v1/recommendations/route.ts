@@ -182,20 +182,21 @@ export async function POST(req: NextRequest) {
     const isAuthority = ['officer', 'admin', 'operator', 'authority'].includes(userRole);
 
     if (!isAuthority) {
+      // Strictly verify the authenticated user owns this farmer profile (never trust client-supplied farmerId blindly)
       const { data: farmerRow } = await supabaseAdmin
         .from('farmer_profiles')
-        .select('farmer_id, email')
+        .select('farmer_id, email, user_id')
         .eq('farmer_id', parsed.input.farmerId)
         .maybeSingle();
 
-      if (
-        farmerRow &&
-        farmerRow.email &&
-        authUser.email &&
-        farmerRow.email.toLowerCase() !== authUser.email.toLowerCase()
-      ) {
+      const emailMatches =
+        Boolean(farmerRow?.email && authUser.email) &&
+        farmerRow!.email.toLowerCase() === authUser.email!.toLowerCase();
+      const userMatches = Boolean(farmerRow?.user_id && farmerRow.user_id === authUser.id);
+
+      if (!farmerRow || (!emailMatches && !userMatches)) {
         return NextResponse.json(
-          { error: 'Forbidden: Caller does not own the requested farmer profile.' },
+          { error: 'Forbidden: Authenticated user does not own the requested farmer profile.' },
           { status: 403 }
         );
       }

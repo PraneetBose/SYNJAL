@@ -445,13 +445,13 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {/* DETERMINISTIC RULE-BASED IRRIGATION DECISION CARD */}
+        {/* COMPACT WATER INTELLIGENCE (SMART WATER & ENERGY ADVISOR) CARD */}
         {ruleRecommendation && recommendationExplanation ? (
           <View style={styles.ruleCard}>
             <View style={styles.ruleHeaderRow}>
               <View style={styles.ruleTagPill}>
                 <Text style={styles.ruleTagText}>
-                  RULE ENGINE v{ruleRecommendation.ruleVersion}
+                  {isOdia ? 'ଜଳ ବୁଦ୍ଧିମତ୍ତା ପରାମର୍ଶ' : 'WATER INTELLIGENCE'}
                 </Text>
               </View>
               <View
@@ -488,6 +488,20 @@ export default function HomeScreen() {
 
             <View style={styles.ruleMetricsRow}>
               <View style={styles.ruleMetricBox}>
+                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ମାଟି ଆର୍ଦ୍ରତା' : 'SOIL MOISTURE'}</Text>
+                <Text style={styles.ruleMetricVal}>
+                  {soilReading ? `${soilReading.moisturePercent}%` : 'Unavailable'}
+                </Text>
+              </View>
+              <View style={styles.ruleMetricBox}>
+                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ବର୍ଷା' : 'RAINFALL'}</Text>
+                <Text style={styles.ruleMetricVal}>
+                  {liveWeather.status === 'live'
+                    ? `${liveWeather.recentRainfallMm ?? 0} mm`
+                    : 'Offline'}
+                </Text>
+              </View>
+              <View style={styles.ruleMetricBox}>
                 <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଆବଶ୍ୟକ ଜଳ' : 'WATER NEED'}</Text>
                 <Text style={styles.ruleMetricVal}>
                   {ruleRecommendation.estimatedWaterRequirementM3 !== null
@@ -495,33 +509,36 @@ export default function HomeScreen() {
                     : '—'}
                 </Text>
               </View>
-              <View style={styles.ruleMetricBox}>
-                <Text style={styles.ruleMetricLabel}>
-                  {ruleRecommendation.costEstimate?.discom || ticker.discom} POWER
-                </Text>
-                <Text style={styles.ruleMetricVal}>
-                  {ruleRecommendation.costEstimate
-                    ? `₹${ruleRecommendation.costEstimate.estimatedElectricityCostInr}`
-                    : `₹${ticker.ratePerUnit.toFixed(2)}/u`}
-                </Text>
-              </View>
-              <View style={styles.ruleMetricBox}>
-                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଉତ୍ତମ ସମୟ' : 'BEST WINDOW'}</Text>
-                <Text style={styles.ruleMetricVal} numberOfLines={1}>
-                  {ruleRecommendation.costEstimate?.recommendedOperatingWindow || '08:00–16:00'}
-                </Text>
-              </View>
             </View>
 
-            {ruleRecommendation.warnings.length > 0 ? (
-              <Text style={styles.ruleWarnText}>ℹ️ {ruleRecommendation.warnings[0]}</Text>
-            ) : null}
-
-            <Text style={styles.ruleAdvisoryNote}>
-              {isOdia
-                ? 'ପରାମର୍ଶ ମାତ୍ର — ପମ୍ପ ଚଳାଇବା ପାଇଁ ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ଆବଶ୍ୟକ।'
-                : 'Advisory only — pump scheduling requires scheme authority approval.'}
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: 6,
+              }}
+            >
+              <Text style={[styles.ruleAdvisoryNote, { flex: 1, marginTop: 0 }]}>
+                {isOdia
+                  ? 'ପରାମର୍ଶ ମାତ୍ର — ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ଆବଶ୍ୟକ।'
+                  : 'Advisory only — approval required.'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => router.push('/water-advisor')}
+                activeOpacity={0.8}
+                style={{
+                  backgroundColor: '#EAF2E2',
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 12,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
+                  {isOdia ? 'ବିବରଣୀ ଦେଖନ୍ତୁ →' : 'View Details →'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : null}
 

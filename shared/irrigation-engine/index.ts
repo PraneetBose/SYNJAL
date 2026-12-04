@@ -12,3 +12,8 @@ export * from './algorithms/water-requirement.algorithm.ts';
 export * from './algorithms/irrigation-priority.algorithm.ts';
 export * from './algorithms/tariff-cost.algorithm.ts';
 export * from './algorithms/pump-scheduling.algorithm.ts';
+export * from './water-efficiency/water-loss.algorithm.ts';
+export * from './water-efficiency/water-insights.algorithm.ts';
+export * from './energy-analytics/energy-analytics.algorithm.ts';
+export * from './water-advisor/notification-rules.ts';
+export * from './water-advisor/water-advisor.service.ts';
