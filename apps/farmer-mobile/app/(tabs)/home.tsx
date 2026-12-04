@@ -331,13 +331,17 @@ export default function HomeScreen() {
           <Text style={styles.greetingDate}>{getFormattedCurrentDate(language)}</Text>
         </View>
 
-        {/* CARD 0: LIVE GPS FIELD LOCATION & COMMAND STATUS CARD */}
+        {/* COMPACT FARM LOCATION BAR */}
         <View style={styles.whiteCard}>
           <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <View style={[styles.greenDot, { backgroundColor: '#23865A' }]} />
-              <Text style={styles.cardHeaderLabel}>
-                {isOdia ? 'ବାସ୍ତବିକ GPS କ୍ଷେତ ଅବସ୍ଥିତି ଓ କମାଣ୍ଡ' : 'Live Field GPS & Canal Command'}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.locationDetailTitle}>
+                {[gpsData.village, gpsData.block, gpsData.district || session?.district]
+                  .filter(Boolean)
+                  .join(', ') || (isOdia ? 'କ୍ଷେତ ଅବସ୍ଥିତି' : 'Locating farm...')}
+              </Text>
+              <Text style={styles.locationDetailSub}>
+                {session?.schemeName || (isOdia ? 'ଉଠା ଜଳସେଚନ ଯୋଜନା' : 'Assigned Irrigation Scheme')}
               </Text>
             </View>
             <TouchableOpacity
@@ -349,119 +353,65 @@ export default function HomeScreen() {
               {locationLoading ? (
                 <ActivityIndicator size="small" color={COLORS.primary} />
               ) : (
-                <Text style={styles.refreshGpsText}>{isOdia ? '🔄 ସତେଜ କରନ୍ତୁ' : '🔄 Refresh'}</Text>
+                <Text style={styles.refreshGpsText}>{isOdia ? '📍 GPS' : '📍 Sync GPS'}</Text>
               )}
             </TouchableOpacity>
           </View>
-
-          <View style={styles.gpsRow}>
-            <View style={styles.coordsBadge}>
-              <Text style={styles.coordsText}>
-                📍 {gpsData.latitude}° N, {gpsData.longitude}° E
-              </Text>
-            </View>
-            {gpsData.accuracy && (
-              <View style={styles.accuracyBadge}>
-                <Text style={styles.accuracyText}>±{gpsData.accuracy}m</Text>
-              </View>
-            )}
-          </View>
-
-          <Text style={styles.locationDetailTitle}>
-            {[gpsData.village, gpsData.block].filter(Boolean).join(', ') || (isOdia ? 'ଅବସ୍ଥିତି ଚିହ୍ନଟ ହେଉଛି...' : 'Locating farm...')}
-          </Text>
-          <Text style={styles.locationDetailSub}>
-            {isOdia
-              ? `ଜିଲ୍ଲା: ${gpsData.district || session?.district || '-'} • ଯୋଜନା: ${session?.schemeName || '-'}`
-              : `District: ${gpsData.district || session?.district || '-'} • Scheme: ${session?.schemeName || '-'}`}
-          </Text>
-
-          <View style={styles.canalStatusPill}>
-            <Text style={styles.canalStatusText}>
-              {isOdia
-                ? '✅ କେନାଲ ଆଉଟଲେଟ୍: ମାଇନର-୪ ତଳିଆ କ୍ଷେତ • ସେଣ୍ଟିନେଲ-୨ ଗ୍ରୀଡ୍ ସଂଯୋଗ'
-                : '✅ Canal Outlet: Minor-4 Tail Reach • Odisha Spatial Grid Connected'}
-            </Text>
-          </View>
         </View>
 
-        {/* CARD 1: HUMIDITY LEVEL (Matches Reference Image) */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <View style={styles.greenDot} />
-              <Text style={styles.cardHeaderLabel}>{t.humidityLevel}</Text>
-            </View>
-            <Text style={styles.menuDots}>•••</Text>
-          </View>
-
-          <View style={styles.humidityDataRow}>
-            <Text style={styles.hugeStatNumber}>
-              {weather.forecast[0]?.humidityPercent ?? '--'}%
-            </Text>
-
-            {/* Mini Histogram Bars */}
-            <View style={styles.miniHistogram}>
-              <View style={[styles.bar, { height: 16 }]} />
-              <View style={[styles.bar, { height: 26 }]} />
-              <View style={[styles.bar, { height: 20 }]} />
-              <View style={[styles.bar, styles.barActive, { height: 34 }]} />
-              <View style={[styles.bar, { height: 24 }]} />
-              <View style={[styles.bar, { height: 30 }]} />
-            </View>
-          </View>
-
-          {/* Three Stat Pills (Synced with Open-Meteo when live) */}
-          <View style={styles.statPillsRow}>
-            <View style={[styles.statPill, { backgroundColor: COLORS.badgePeach }]}>
-              <Text style={styles.statPillText}>
-                🌡️ {weather.forecast[0]?.maxTempC ?? '--'}°C
+        {/* SINGLE SOURCE OF TRUTH: SOIL PROBE + WATER INTELLIGENCE ADVISOR CARD */}
+        <View style={styles.ruleCard}>
+          <View style={styles.ruleHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Text style={{ fontSize: 15 }}>🌱</Text>
+              <Text style={styles.cardHeaderLabel}>
+                {isOdia ? 'ଆଜିର ଜଳ ଓ ମାଟି ପରାମର୍ଶ' : "Today's Soil & Water Advice"}
               </Text>
             </View>
 
-            <View style={[styles.statPill, { backgroundColor: COLORS.badgeBlue }]}>
-              <Text style={styles.statPillText}>
-                🌧️ {weather.forecast[0]?.rainfallMm ?? 0} mm
-              </Text>
-            </View>
-
-            <View style={[styles.statPill, { backgroundColor: COLORS.badgeGreen }]}>
-              <Text style={styles.statPillText}>
-                💨 {weather.forecast[0]?.windSpeedKmh ?? '--'} km/h
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TouchableOpacity
+                onPress={() => void refreshSoil()}
+                style={styles.soilRefreshChip}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.soilRefreshText}>↻</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setDeviceIdInput(pairedSoilDeviceId);
+                  setSensorModalVisible(true);
+                }}
+                style={styles.soilRefreshChip}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.soilRefreshText}>⚙️</Text>
+              </TouchableOpacity>
             </View>
           </View>
-          {liveWeather.status === 'live' && liveWeather.todayEt0MmPerDay !== null ? (
-            <Text style={{ fontSize: 11, color: '#23865A', fontWeight: '600', marginTop: 8 }}>
-              ✓ Open-Meteo Live ({gpsData.district || session?.district}) • ET0:{' '}
-              {liveWeather.todayEt0MmPerDay} mm/day
-            </Text>
-          ) : (
-            <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 8 }}>
-              {liveWeather.status === 'loading'
-                ? 'Syncing Open-Meteo plot weather...'
-                : 'Offline mode — weather forecast sync pending'}
-            </Text>
-          )}
-        </View>
 
-        {/* COMPACT WATER INTELLIGENCE (SMART WATER & ENERGY ADVISOR) CARD */}
-        {ruleRecommendation && recommendationExplanation ? (
-          <View style={styles.ruleCard}>
-            <View style={styles.ruleHeaderRow}>
-              <View style={styles.ruleTagPill}>
-                <Text style={styles.ruleTagText}>
-                  {isOdia ? 'ଜଳ ବୁଦ୍ଧିମତ୍ତା ପରାମର୍ଶ' : 'WATER INTELLIGENCE'}
-                </Text>
-              </View>
+          <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginBottom: 8 }}>
+            {soilReading
+              ? `${isSoilLive ? '🟢 LIVE' : '🟡 LAST SYNC'} ${soilReading.deviceId} • ${formatSensorAge(
+                  soilReading.recordedAt,
+                  isOdia
+                )}`
+              : `${pairedSoilDeviceId} • ${
+                  isOdia ? 'ସେନ୍ସର ଡାଟା ଅପେକ୍ଷାରେ' : 'Probe offline / awaiting reading'
+                }`}
+          </Text>
+
+          {ruleRecommendation && recommendationExplanation ? (
+            <>
               <View
                 style={[
                   styles.ruleStatusChip,
+                  { alignSelf: 'flex-start', marginBottom: 6 },
                   ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
                     ? { backgroundColor: '#FDEEE9' }
                     : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
-                      ? { backgroundColor: '#E0F2E9' }
-                      : { backgroundColor: '#FFF4E0' },
+                    ? { backgroundColor: '#E0F2E9' }
+                    : { backgroundColor: '#FFF4E0' },
                 ]}
               >
                 <Text
@@ -470,77 +420,101 @@ export default function HomeScreen() {
                     ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
                       ? { color: '#B83B2B' }
                       : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
-                        ? { color: '#1A6B46' }
-                        : { color: '#8A5218' },
+                      ? { color: '#1A6B46' }
+                      : { color: '#8A5218' },
                   ]}
                 >
-                  {ruleRecommendation.decision.replace(/_/g, ' ')}
+                  {isOdia
+                    ? recommendationExplanation.or.headline
+                    : recommendationExplanation.en.headline}
                 </Text>
               </View>
-            </View>
 
-            <Text style={styles.ruleHeadline}>
-              {isOdia ? recommendationExplanation.or.headline : recommendationExplanation.en.headline}
-            </Text>
-            <Text style={styles.ruleSummary}>
-              {isOdia ? recommendationExplanation.or.summary : recommendationExplanation.en.summary}
-            </Text>
-
-            <View style={styles.ruleMetricsRow}>
-              <View style={styles.ruleMetricBox}>
-                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ମାଟି ଆର୍ଦ୍ରତା' : 'SOIL MOISTURE'}</Text>
-                <Text style={styles.ruleMetricVal}>
-                  {soilReading ? `${soilReading.moisturePercent}%` : 'Unavailable'}
-                </Text>
-              </View>
-              <View style={styles.ruleMetricBox}>
-                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ବର୍ଷା' : 'RAINFALL'}</Text>
-                <Text style={styles.ruleMetricVal}>
-                  {liveWeather.status === 'live'
-                    ? `${liveWeather.recentRainfallMm ?? 0} mm`
-                    : 'Offline'}
-                </Text>
-              </View>
-              <View style={styles.ruleMetricBox}>
-                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଆବଶ୍ୟକ ଜଳ' : 'WATER NEED'}</Text>
-                <Text style={styles.ruleMetricVal}>
-                  {ruleRecommendation.estimatedWaterRequirementM3 !== null
-                    ? `${ruleRecommendation.estimatedWaterRequirementM3} m³`
-                    : '—'}
-                </Text>
-              </View>
-            </View>
-
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginTop: 6,
-              }}
-            >
-              <Text style={[styles.ruleAdvisoryNote, { flex: 1, marginTop: 0 }]}>
+              <Text style={styles.ruleSummary}>
                 {isOdia
-                  ? 'ପରାମର୍ଶ ମାତ୍ର — ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ଆବଶ୍ୟକ।'
-                  : 'Advisory only — approval required.'}
+                  ? recommendationExplanation.or.summary
+                  : recommendationExplanation.en.summary}
               </Text>
-              <TouchableOpacity
-                onPress={() => router.push('/water-advisor')}
-                activeOpacity={0.8}
-                style={{
-                  backgroundColor: '#EAF2E2',
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 12,
-                }}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
-                  {isOdia ? 'ବିବରଣୀ ଦେଖନ୍ତୁ →' : 'View Details →'}
-                </Text>
-              </TouchableOpacity>
+            </>
+          ) : null}
+
+          <View style={styles.ruleMetricsRow}>
+            <View style={styles.ruleMetricBox}>
+              <Text style={styles.ruleMetricLabel}>
+                {isOdia ? 'ମାଟି ଆର୍ଦ୍ରତା' : 'SOIL MOISTURE'}
+              </Text>
+              <Text style={[styles.ruleMetricVal, isDrySoil && { color: '#C0392B' }]}>
+                {soilReading ? `${soilReading.moisturePercent}%` : 'Unavailable'}
+              </Text>
+            </View>
+            <View style={styles.ruleMetricBox}>
+              <Text style={styles.ruleMetricLabel}>{isOdia ? 'ବର୍ଷା' : 'RAINFALL'}</Text>
+              <Text style={styles.ruleMetricVal}>
+                {liveWeather.status === 'live'
+                  ? `${liveWeather.recentRainfallMm ?? 0} mm`
+                  : 'Offline'}
+              </Text>
+            </View>
+            <View style={styles.ruleMetricBox}>
+              <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଆବଶ୍ୟକ ଜଳ' : 'WATER NEED'}</Text>
+              <Text style={styles.ruleMetricVal}>
+                {ruleRecommendation && ruleRecommendation.estimatedWaterRequirementM3 !== null
+                  ? `${ruleRecommendation.estimatedWaterRequirementM3} m³`
+                  : '—'}
+              </Text>
             </View>
           </View>
-        ) : null}
+
+          {isDrySoil && soilReading ? (
+            <TouchableOpacity
+              style={[styles.dryAlertBar, { marginBottom: 8 }]}
+              onPress={() => {
+                setNotes(
+                  `Live soil probe alert (${soilReading.deviceId}): ${soilReading.moisturePercent}% moisture`
+                );
+                setUrgency('urgent');
+                setModalVisible(true);
+              }}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.dryAlertText}>
+                ⚠️{' '}
+                {isOdia
+                  ? `ମାଟି ଶୁଖିଲା (${soilReading.moisturePercent}%) — ଜଳ ଆବେଦନ କରନ୍ତୁ →`
+                  : `Dry Soil (${soilReading.moisturePercent}%) — Request Water Now →`}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginTop: 4,
+            }}
+          >
+            <Text style={[styles.ruleAdvisoryNote, { flex: 1, marginTop: 0 }]}>
+              {isOdia
+                ? 'ପରାମର୍ଶ ମାତ୍ର — ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ଆବଶ୍ୟକ।'
+                : 'Advisory only — approval required.'}
+            </Text>
+            <TouchableOpacity
+              onPress={() => router.push('/water-advisor')}
+              activeOpacity={0.8}
+              style={{
+                backgroundColor: '#EAF2E2',
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: 12,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
+                {isOdia ? 'ସମ୍ପୂର୍ଣ୍ଣ ବିବରଣୀ →' : 'View Full Report →'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         {/* CARD 2: ACTION CARD (+ Irrigate this evening - Matches Reference Image) */}
         <TouchableOpacity
@@ -713,428 +687,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* CARD 3: LIVE SOIL MOISTURE GAUGE CARD (ESP32 Hardware + Sentinel-2 Fallback) */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <Text style={{ fontSize: 16, marginRight: 6 }}>🌱</Text>
-              <Text style={styles.cardHeaderLabel}>{t.soilMoistureTitle}</Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => {
-                setDeviceIdInput(pairedSoilDeviceId);
-                setSensorModalVisible(true);
-              }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={styles.menuDots}>•••</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Scale Labels */}
-          <View style={styles.gaugeScaleRow}>
-            <Text style={styles.scaleLabel}>0%</Text>
-            <Text style={styles.scaleLabel}>25%</Text>
-            <Text
-              style={[
-                styles.scaleLabel,
-                styles.scaleLabelActive,
-                isDrySoil && { color: '#C0392B' },
-              ]}
-            >
-              {displaySoilPct}%
-            </Text>
-            <Text style={styles.scaleLabel}>75%</Text>
-            <Text style={styles.scaleLabel}>100%</Text>
-          </View>
-
-          {/* Dynamic Indicator Line with Distribution Bars */}
-          <View style={styles.gaugeGraphicContainer}>
-            <View style={styles.gaugeBarBackground}>
-              <View style={[styles.gaugeTick, { height: 12 }]} />
-              <View style={[styles.gaugeTick, { height: 16 }]} />
-              <View style={[styles.gaugeTick, { height: 10 }]} />
-              <View style={[styles.gaugeTick, { height: 22 }]} />
-              <View style={[styles.gaugeTick, { height: 14 }]} />
-              {/* Highlight Pin mapped dynamically across 4% - 96% */}
-              <View
-                style={[
-                  styles.centerIndicatorPin,
-                  { left: `${Math.max(4, Math.min(96, displaySoilPct))}%` },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.pinHead,
-                    { backgroundColor: isDrySoil ? '#C0392B' : '#23865A' },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.pinLine,
-                    { backgroundColor: isDrySoil ? '#C0392B' : '#23865A' },
-                  ]}
-                />
-              </View>
-              <View style={[styles.gaugeTick, { height: 18 }]} />
-              <View style={[styles.gaugeTick, { height: 12 }]} />
-              <View style={[styles.gaugeTick, { height: 16 }]} />
-              <View style={[styles.gaugeTick, { height: 14 }]} />
-            </View>
-          </View>
-
-          {/* Live Sensor vs Satellite Proxy Badge */}
-          <View style={styles.soilFooterRow}>
-            <View
-              style={[
-                styles.satelliteBadge,
-                soilReading && isSoilLive && { backgroundColor: '#E0F2E9' },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.satelliteText,
-                  soilReading && isSoilLive && { color: '#123D2C', fontWeight: '700' },
-                ]}
-              >
-                {soilReading
-                  ? `${isSoilLive ? '🟢 LIVE' : '🟡 LAST'} ${soilReading.deviceId} • ${formatSensorAge(
-                    soilReading.recordedAt,
-                    isOdia
-                  )} (ADC ${soilReading.rawAdc})`
-                  : `🛰️ Calibrated via Sentinel-2 (NDVI: ${satellite?.ndvi || '0.68'})`}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.soilRefreshChip}
-              onPress={() => void refreshSoil()}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.soilRefreshText}>↻</Text>
-            </TouchableOpacity>
-          </View>
-
-          {isDrySoil && soilReading ? (
-            <TouchableOpacity
-              style={styles.dryAlertBar}
-              onPress={() => {
-                setNotes(
-                  `Live soil probe alert (${soilReading.deviceId}): ${soilReading.moisturePercent}% moisture`
-                );
-                setUrgency('urgent');
-                setModalVisible(true);
-              }}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.dryAlertText}>
-                ⚠️{' '}
-                {isOdia
-                  ? `ମାଟି ଶୁଖିଲା (${soilReading.moisturePercent}%) — ଜଳ ଆବେଦନ କରନ୍ତୁ →`
-                  : `Dry Soil Detected (${soilReading.moisturePercent}%) — Request Water →`}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* CARD 4: INTERACTIVE SCROLLABLE CALENDAR & AGRICULTURAL ACTIVITIES */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <Text style={{ fontSize: 16, marginRight: 6 }}>📅</Text>
-              <Text style={styles.cardHeaderLabel}>
-                {isOdia ? 'ଜଳସେଚନ ଓ କୃଷି କ୍ୟାଲେଣ୍ଡର' : 'Irrigation & Crop Calendar'}
-              </Text>
-            </View>
-            <Text style={styles.calendarMonthLabel}>
-              {selectedDay.monthName} {selectedDay.date.getFullYear()}
-            </Text>
-          </View>
-
-          {/* Horizontal Scrollable Date Strip */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.calendarStrip}
-          >
-            {daysList.map((item, idx) => {
-              const isSelected = idx === selectedDayIndex;
-              return (
-                <TouchableOpacity
-                  key={idx}
-                  style={[
-                    styles.dayChip,
-                    isSelected && styles.dayChipSelected,
-                    item.isToday && !isSelected && styles.dayChipToday,
-                  ]}
-                  onPress={() => setSelectedDayIndex(idx)}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.dayChipName,
-                      isSelected && styles.dayChipTextSelected,
-                    ]}
-                  >
-                    {item.dayName}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.dayChipNum,
-                      isSelected && styles.dayChipTextSelected,
-                    ]}
-                  >
-                    {item.dayNum}
-                  </Text>
-                  {/* Indicator Dot */}
-                  <View
-                    style={[
-                      styles.dayDot,
-                      item.hasIrrigation && styles.dayDotGreen,
-                      item.hasRain && styles.dayDotBlue,
-                      isSelected && { backgroundColor: '#FFFFFF' },
-                    ]}
-                  />
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* DYNAMIC ACTIVITY DRAWER FOR SELECTED DATE */}
-          <View style={styles.activityDrawer}>
-            <View style={styles.drawerHeaderRow}>
-              <Text style={styles.drawerDateTitle}>
-                {selectedDay.dayName}, {selectedDay.dayNum} {selectedDay.monthName}
-              </Text>
-              <View
-                style={[
-                  styles.statusTag,
-                  selectedDay.hasIrrigation
-                    ? styles.statusTagGreen
-                    : selectedDay.hasRain
-                      ? styles.statusTagBlue
-                      : styles.statusTagGray,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusTagText,
-                    selectedDay.hasIrrigation
-                      ? styles.statusTagTextGreen
-                      : selectedDay.hasRain
-                        ? styles.statusTagTextBlue
-                        : styles.statusTagTextGray,
-                  ]}
-                >
-                  {selectedDay.hasIrrigation
-                    ? (isOdia ? 'ଜଳସେଚନ ଯୋଜନା' : 'Irrigation Day')
-                    : selectedDay.hasRain
-                      ? (isOdia ? 'ବର୍ଷା ସତର୍କତା' : 'Rain Forecast')
-                      : (isOdia ? 'କେନାଲ ବିଶ୍ରାମ' : 'Canal Rest')}
-                </Text>
-              </View>
-            </View>
-
-            {/* PUMP / CANAL OPERATIONAL WINDOW */}
-            <View style={styles.activityDetailBox}>
-              <Text style={styles.activityBoxTitle}>
-                ⏱️ {isOdia ? 'ପମ୍ପ କାର୍ଯ୍ୟକ୍ଷମ ସମୟ' : 'Pump Operational Window'}
-              </Text>
-              <Text style={styles.activityBoxDesc}>{selectedDay.pumpWindow}</Text>
-            </View>
-
-            {/* CROP WATER NEED */}
-            <View style={styles.activityDetailBox}>
-              <Text style={styles.activityBoxTitle}>
-                💧 {isOdia ? 'ଫସଲ ଜଳ ଆବଶ୍ୟକତା' : 'Crop Water Requirement'}
-              </Text>
-              <Text style={styles.activityBoxDesc}>{selectedDay.waterNeed}</Text>
-            </View>
-
-            {/* IMD WEATHER ADVISORY */}
-            <View style={styles.activityDetailBox}>
-              <Text style={styles.activityBoxTitle}>
-                ⛅ {isOdia ? 'ପାଣିପାଗ ସୂଚନା' : 'Weather Outlook'}
-              </Text>
-              <Text style={styles.activityBoxDesc}>{selectedDay.weatherOutlook}</Text>
-            </View>
-
-            {/* RECOMMENDED TASKS */}
-            <Text style={styles.tasksHeader}>
-              📋 {isOdia ? 'ନିର୍ଦ୍ଦିଷ୍ଟ କୃଷି କାର୍ଯ୍ୟସୂଚୀ' : 'Scheduled Field Tasks'}
-            </Text>
-            {selectedDay.tasks.map((task, tIdx) => (
-              <View key={tIdx} style={styles.taskItemRow}>
-                <Text style={styles.taskCheckIcon}>✓</Text>
-                <Text style={styles.taskItemText}>{task}</Text>
-              </View>
-            ))}
-
-            {/* COPILOT BUTTON FOR THIS DAY */}
-            <TouchableOpacity
-              style={styles.dayCopilotBtn}
-              onPress={() => router.push('/copilot')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.dayCopilotBtnText}>
-                ✨ {isOdia ? 'ଏହି ଦିନ ପାଇଁ Copilot କୁ ପଚାରନ୍ତୁ' : 'Ask Copilot About This Day'} →
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* CARD 5: CROP STAGE & SCHEME STATUS */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardHeaderLabel}>
-              {isOdia ? 'ବର୍ତ୍ତମାନର ଫସଲ ଅବସ୍ଥା' : 'Current Crop Stage'}
-            </Text>
-            <Text style={styles.schemeTag} numberOfLines={1}>
-              {session?.farmerId || session?.associatedSchemeId || '-'}
-            </Text>
-          </View>
-
-          <Text style={styles.cropTitle}>
-            {crop?.cropName || '-'} • {crop?.season || '-'}
-          </Text>
-          <Text style={styles.cropStageSub}>
-            {crop?.currentStageName || '-'} ({isOdia ? 'ଦିନ' : 'Day'} {crop?.currentStageDay || 1})
-          </Text>
-
-          <View style={styles.scheduleWindowBox}>
-            <Text style={styles.scheduleWindowText}>
-              ⏱️ {t.pumpOperationalWindow}
-            </Text>
-          </View>
-        </View>
-
-        {/* CARD 6: INTELLIGENT PUMP SCHEDULING & TOD MATRIX */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <View style={[styles.greenDot, { backgroundColor: '#23865A' }]} />
-              <Text style={styles.cardHeaderLabel}>
-                {isOdia ? 'ବୁଦ୍ଧିମାନ ପମ୍ପ କାର୍ଯ୍ୟସୂଚୀ (TOD)' : 'Intelligent Pump Scheduling'}
-              </Text>
-            </View>
-            <View style={styles.solverPillBadge}>
-              <Text style={styles.solverPillBadgeText}>TOD SOLVER</Text>
-            </View>
-          </View>
-
-          <View style={styles.highlightWindowBox}>
-            <Text style={styles.highlightWindowTitle}>
-              ⏱️ {isOdia ? 'ଆଗାମୀ ନିର୍ଦ୍ଧାରିତ ପମ୍ପ ସମୟ:' : 'Next Optimized Pump Window:'}
-            </Text>
-            <Text style={styles.highlightWindowTime}>17:30 – 21:30 IST (4.0 hrs)</Text>
-            <Text style={styles.highlightWindowSub}>
-              {isOdia
-                ? 'କେନାଲ ଗେଟ୍: ମାଇନର-୪ ତଳିଆ କ୍ଷେତ • VT-50HP ପମ୍ପ ୧ ଚାଲୁ'
-                : 'Canal Gate: Minor-4 Tail Reach • VT-50HP Pump 1 Active'}
-            </Text>
-          </View>
-
-          <View style={styles.statPillsRow}>
-            <View style={[styles.statPill, { backgroundColor: '#E0F2E9' }]}>
-              <Text style={[styles.statPillText, { color: '#123D2C', fontSize: 11 }]}>
-                ⚡ Off-Peak ₹3.20/kWh
-              </Text>
-            </View>
-            <View style={[styles.statPill, { backgroundColor: '#EEF4F8' }]}>
-              <Text style={[styles.statPillText, { color: '#1D4F73', fontSize: 11 }]}>
-                🌧️ Rain Pause &gt;10mm
-              </Text>
-            </View>
-            <View style={[styles.statPill, { backgroundColor: '#EAF2E2' }]}>
-              <Text style={[styles.statPillText, { color: '#23865A', fontSize: 11 }]}>
-                💰 38% Saved
-              </Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={styles.cardActionLink}
-            onPress={() => router.push('/(tabs)/irrigation')}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.cardActionLinkText}>
-              {isOdia ? 'ସମ୍ପୂର୍ଣ୍ଣ ପମ୍ପ କାର୍ଯ୍ୟସୂଚୀ ଓ ଅଡିଟ୍ ଦେଖନ୍ତୁ →' : 'View Full Pumping Schedule & Audit →'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* CARD 7: WATER & ENERGY AUDIT & PUMP FLEET HEALTH */}
-        <View style={styles.whiteCard}>
-          <View style={styles.cardHeader}>
-            <View style={styles.indicatorTitleRow}>
-              <Text style={{ fontSize: 16, marginRight: 6 }}>💧</Text>
-              <Text style={styles.cardHeaderLabel}>
-                {isOdia ? 'ଜଳ-ଶକ୍ତି ଅଡିଟ୍ ଓ ପମ୍ପ ସ୍ୱାସ୍ଥ୍ୟ' : 'Water-Energy Audit & Pump Fleet'}
-              </Text>
-            </View>
-            <View style={styles.healthScoreBadge}>
-              <Text style={styles.healthScoreText}>Score 88/100 (A)</Text>
-            </View>
-          </View>
-
-          <View style={styles.auditMetricsRow}>
-            <View style={styles.auditMetricBox}>
-              <Text style={styles.auditMetricValue}>0.260</Text>
-              <Text style={styles.auditMetricLabel}>kWh / 1,000 L</Text>
-              <Text style={styles.auditMetricSub}>7.1% Better vs 0.280</Text>
-            </View>
-
-            <View style={styles.auditMetricBox}>
-              <Text style={styles.auditMetricValue}>12.68%</Text>
-              <Text style={styles.auditMetricLabel}>Conveyance Loss</Text>
-              <Text style={styles.auditMetricSub}>Within 15% Norm</Text>
-            </View>
-
-            <View style={styles.auditMetricBox}>
-              <Text style={[styles.auditMetricValue, { color: '#23865A' }]}>522 kg</Text>
-              <Text style={styles.auditMetricLabel}>CO₂ Mitigated</Text>
-              <Text style={styles.auditMetricSub}>CEA Grid Standard</Text>
-            </View>
-          </View>
-
-          {/* Pump Fleet Health Snippet */}
-          <View style={styles.pumpSnippetBox}>
-            <Text style={styles.pumpSnippetTitle}>
-              ⚙️ {isOdia ? `ପମ୍ପ ସ୍ୱାସ୍ଥ୍ୟ (${session?.schemeName || 'ଯୋଜନା'}):` : `Scheme Pumps (${session?.schemeName || 'Assigned Lift Scheme'}):`}
-            </Text>
-            <Text style={styles.pumpSnippetDesc}>
-              🟢 Pump 1: 58.4A, 64°C (94%) • 🟡 Pump 2: Standby • 🔴 Pump 3: High Temp (64%)
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.cardActionLink}
-            onPress={() => router.push('/(tabs)/irrigation')}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.cardActionLinkText}>
-              {isOdia ? 'ବିସ୍ତୃତ ପମ୍ପ ସ୍ୱାସ୍ଥ୍ୟ ଓ କ୍ଷତି ରିପୋର୍ଟ →' : 'Inspect Pump Telemetry & Losses →'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* AI COPILOT SHORTCUT */}
-        <TouchableOpacity
-          style={styles.copilotShortcutCard}
-          onPress={() => router.push('/copilot')}
-          activeOpacity={0.85}
-        >
-          <View style={styles.copilotIconBadge}>
-            <Text style={{ fontSize: 20 }}>🤖</Text>
-          </View>
-          <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.copilotTitle}>Ask SYNJAL Copilot</Text>
-            <Text style={styles.copilotSub}>
-              Bilingual farming guidance, crop water needs & weather advisories
-            </Text>
-          </View>
-          <Text style={styles.copilotArrow}>→</Text>
-        </TouchableOpacity>
       </ScrollView>
 
       {/* IRRIGATION REQUEST MODAL */}

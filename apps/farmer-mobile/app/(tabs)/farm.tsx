@@ -5,14 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFarmerData } from '../../src/services/storage';
 import { COLORS } from '../../src/theme/colors';
 import { ODISHA_CROP_CALENDARS } from '../../src/shared/constants/odisha';
-import { useLiveSoilMoisture, formatSensorAge } from '../../src/services/soilSensorService';
 
 export default function FarmScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { farm, crop, session, language, t } = useFarmerData();
-  const { reading: soilReading, isLive: isSoilLive, pairedDeviceId, refresh: refreshSoil } =
-    useLiveSoilMoisture(session?.farmerId);
 
   const cropDef = ODISHA_CROP_CALENDARS[crop?.cropId || 'paddy_kharif'] || ODISHA_CROP_CALENDARS.paddy_kharif;
 
@@ -62,7 +59,7 @@ export default function FarmScreen() {
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
               <Text style={styles.statLabel}>{t.soilType}</Text>
-              <Text style={styles.statVal}>{language === 'or' ? 'ମଟିକାଦୁଅ' : 'Clay Loam'}</Text>
+              <Text style={styles.statVal}>{farm?.plots?.[0]?.soilType || '-'}</Text>
             </View>
           </View>
 
@@ -70,85 +67,6 @@ export default function FarmScreen() {
             <Text style={styles.coordsText}>
               📍 {t.gpsCoordinates}: Lat {farm?.coordinates.latitude.toFixed(4)}, Long {farm?.coordinates.longitude.toFixed(4)}
             </Text>
-          </View>
-        </View>
-
-        {/* Live Field Soil Sensor Card */}
-        <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <View>
-              <Text style={styles.sectionTitle}>
-                🌱 {language === 'or' ? 'ଜୀବନ୍ତ ମୃତ୍ତିକା ସେନ୍ସର' : 'Live Field Soil Probe'}
-              </Text>
-              <Text style={styles.locationSub}>
-                {soilReading
-                  ? `${soilReading.deviceId} • ${isSoilLive ? 'LIVE' : 'LAST SYNC'} ${formatSensorAge(
-                      soilReading.recordedAt,
-                      language === 'or'
-                    )}`
-                  : `${pairedDeviceId} • ${
-                      language === 'or' ? 'ସେନ୍ସର ଡାଟା ଅପେକ୍ଷାରେ...' : 'Waiting for ESP32 upload...'
-                    }`}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.sensorRefreshBtn}
-              onPress={() => void refreshSoil()}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.sensorRefreshText}>↻ Sync</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.statsRow}>
-            <View style={styles.statCol}>
-              <Text style={styles.statLabel}>
-                {language === 'or' ? 'ଆର୍ଦ୍ରତା' : 'Moisture'}
-              </Text>
-              <Text
-                style={[
-                  styles.statVal,
-                  soilReading && soilReading.moisturePercent < 30 && { color: '#C0392B' },
-                ]}
-              >
-                {soilReading ? `${soilReading.moisturePercent}%` : '--'}
-              </Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statCol}>
-              <Text style={styles.statLabel}>RAW ADC</Text>
-              <Text style={styles.statVal}>{soilReading ? soilReading.rawAdc : '--'}</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statCol}>
-              <Text style={styles.statLabel}>
-                {language === 'or' ? 'ଅବସ୍ଥା' : 'Status'}
-              </Text>
-              <Text
-                style={[
-                  styles.statVal,
-                  {
-                    color: !soilReading
-                      ? COLORS.textSecondary
-                      : soilReading.moisturePercent < 30
-                      ? '#C0392B'
-                      : '#23865A',
-                  },
-                ]}
-              >
-                {!soilReading
-                  ? language === 'or'
-                    ? 'ଅଫଲାଇନ୍'
-                    : 'Offline'
-                  : soilReading.moisturePercent < 30
-                  ? language === 'or'
-                    ? 'ଶୁଖିଲା'
-                    : 'Dry Alert'
-                  : language === 'or'
-                  ? 'ଉତ୍ତମ'
-                  : 'Optimal'}
-              </Text>
-            </View>
           </View>
         </View>
 

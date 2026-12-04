@@ -33,6 +33,8 @@ export default function IrrigationScreen() {
     requests,
     ruleRecommendation,
     recommendationExplanation,
+    schemeMonitoring,
+    waterAdvisorReport,
     submitIrrigationRequest,
     submitSupportTicket,
     refreshRequestsFromCloud,
@@ -588,218 +590,125 @@ export default function IrrigationScreen() {
         {/* VIEW 2: AUDIT & PUMP INTELLIGENCE */}
         {activeSegment === 'audit' && (
           <>
-            {/* SECTION 1: INTELLIGENT PUMP SCHEDULING (TOD SOLVER) */}
+            {/* REAL SCHEME WATER & ENERGY METERING STATUS */}
             <View style={styles.card}>
               <View style={styles.cardHeaderRow}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>
-                    ⚡ {isOdia ? 'ବୁଦ୍ଧିମାନ ପମ୍ପ କାର୍ଯ୍ୟସୂଚୀ (TOD)' : 'Intelligent Pump Scheduling'}
+                    ⚡ {isOdia ? 'ଯୋଜନା ଜଳ ଓ ବିଦ୍ୟୁତ ସ୍ଥିତି' : 'Scheme Metering & Cost'}
                   </Text>
                   <Text style={styles.cardDesc}>
-                    {isOdia
-                      ? 'Time-of-Day (TOD) ବିଦ୍ୟୁତ ଦର ଅନୁଯାୟୀ ସର୍ବୋତ୍ତମ ପମ୍ପିଂ'
-                      : 'Mathematical solver with Time-of-Day tariff optimization'}
+                    {session?.schemeName || (isOdia ? 'ଉଠା ଜଳସେଚନ ପ୍ରକଳ୍ପ' : 'Assigned Lift Scheme')}
                   </Text>
                 </View>
-                <View style={styles.solverPill}>
-                  <Text style={styles.solverPillText}>OPTIMAL</Text>
+                <View
+                  style={[
+                    styles.solverPill,
+                    {
+                      backgroundColor: waterAdvisorReport?.waterLoss.monitoringSupported
+                        ? '#DCEFE3'
+                        : '#F2EFE6',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.solverPillText,
+                      {
+                        color: waterAdvisorReport?.waterLoss.monitoringSupported
+                          ? '#123D2C'
+                          : COLORS.textSecondary,
+                      },
+                    ]}
+                  >
+                    {waterAdvisorReport?.waterLoss.monitoringSupported ? 'METERED' : 'NO METER'}
+                  </Text>
                 </View>
               </View>
 
-              {/* Current Operating Window */}
-              <View style={styles.highlightWindowBox}>
-                <Text style={styles.highlightWindowTitle}>
-                  ⏱️ {isOdia ? 'ଆଜିର ନିର୍ଦ୍ଧାରିତ ପମ୍ପ ସମୟ:' : 'Next Operating Window:'}
-                </Text>
-                <Text style={styles.highlightWindowTime}>17:30 – 21:30 IST (4.0 hrs)</Text>
-                <Text style={styles.highlightWindowSub}>
+              {waterAdvisorReport?.waterLoss.monitoringSupported &&
+              waterAdvisorReport.waterLoss.status !== 'UNSUPPORTED_NO_METER' ? (
+                <View style={styles.volumeAuditBox}>
+                  <View style={styles.volumeRow}>
+                    <Text style={styles.volTextLabel}>Water Pumped:</Text>
+                    <Text style={styles.volTextVal}>
+                      {(waterAdvisorReport.waterLoss.totalWaterPumpedLitres ?? 0).toLocaleString('en-IN')} L
+                    </Text>
+                  </View>
+                  <View style={styles.volumeRow}>
+                    <Text style={styles.volTextLabel}>Water Delivered:</Text>
+                    <Text style={styles.volTextVal}>
+                      {(waterAdvisorReport.waterLoss.totalWaterDeliveredLitres ?? 0).toLocaleString('en-IN')} L
+                    </Text>
+                  </View>
+                  <View style={styles.volumeRow}>
+                    <Text style={styles.volTextLabel}>Unaccounted Difference:</Text>
+                    <Text style={styles.volTextVal}>
+                      {waterAdvisorReport.waterLoss.lossPercentage ?? 0}%
+                    </Text>
+                  </View>
+                  <View style={[styles.volumeRow, { borderBottomWidth: 0 }]}>
+                    <Text style={styles.volTextLabel}>
+                      Power ({waterAdvisorReport.energyAnalytics.discom}):
+                    </Text>
+                    <Text style={styles.volTextVal}>
+                      {waterAdvisorReport.energyAnalytics.electricityConsumedKwh !== null
+                        ? `${waterAdvisorReport.energyAnalytics.electricityConsumedKwh} kWh`
+                        : 'Unavailable'}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.weatherNoticeBox}>
+                  <Text style={styles.weatherNoticeTitle}>
+                    {isOdia ? 'ମିଟର ତଥ୍ୟ ଉପଲବ୍ଧ ନାହିଁ' : 'Live Flow / Energy Meters Not Connected'}
+                  </Text>
+                  <Text style={styles.weatherNoticeText}>
+                    {isOdia
+                      ? waterAdvisorReport?.waterLoss.summaryOr ||
+                        'ଆପଣଙ୍କ ଯୋଜନା ପାଇଁ ପ୍ରକୃତ ପ୍ରବାହ ମିଟର ଏପର୍ଯ୍ୟନ୍ତ ଯୋଡ଼ାଯାଇନାହିଁ।'
+                      : waterAdvisorReport?.waterLoss.summaryEn ||
+                        'Flow-meter water loss and kWh telemetry are not yet active for this scheme.'}
+                  </Text>
+                </View>
+              )}
+
+              {schemeMonitoring.pumps.length > 0 ? (
+                <View style={{ marginTop: 12, gap: 8 }}>
+                  {schemeMonitoring.pumps.map((pmp) => (
+                    <View key={pmp.pumpId} style={styles.pumpCard}>
+                      <View style={styles.pumpHeader}>
+                        <Text style={styles.pumpName}>
+                          {pmp.pumpName} ({pmp.flowRateLps} L/s)
+                        </Text>
+                        <View style={styles.pumpStatusBadge}>
+                          <Text style={styles.pumpStatusText}>
+                            {pmp.status.toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.telemItem}>
+                        Rating: {pmp.ratingKw} kW
+                        {pmp.cumulativeEnergyKwh !== null && !pmp.isSimulated
+                          ? ` • Measured ${pmp.cumulativeEnergyKwh} kWh`
+                          : ' • No live power meter'}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              <TouchableOpacity
+                style={[styles.submitBtn, { marginTop: 14 }]}
+                onPress={() => router.push('/water-advisor')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.submitBtnText}>
                   {isOdia
-                    ? 'କେନାଲ ଆଉଟଲେଟ୍: ମାଇନର-୪ (୪୨ ପ୍ଲଟ୍ କ୍ଷେତ୍ର) • ପମ୍ପ ୧ ଚାଲୁ'
-                    : 'Canal Outlet: Minor-4 Tail Reach (42 Plots) • VT-50HP Pump 1'}
+                    ? 'ସମ୍ପୂର୍ଣ୍ଣ ଜଳ ଓ ଶକ୍ତି ପରାମର୍ଶ ଖୋଲନ୍ତୁ →'
+                    : 'Open Full Water & Energy Advisor →'}
                 </Text>
-              </View>
-
-              {/* Tariff Breakdown Table */}
-              <Text style={styles.subSectionTitle}>
-                {isOdia ? 'TOD ବିଦ୍ୟୁତ ଦର ସ୍ଲାବ୍:' : 'TOD Tariff Energy Slabs:'}
-              </Text>
-              <View style={styles.tariffRow}>
-                <View style={[styles.tariffPill, { backgroundColor: '#E0F2E9' }]}>
-                  <Text style={styles.tariffPillLabel}>OFF-PEAK (22:00-06:00)</Text>
-                  <Text style={styles.tariffPillRate}>₹3.20 / kWh</Text>
-                  <Text style={styles.tariffPillSave}>38% Saved</Text>
-                </View>
-                <View style={[styles.tariffPill, { backgroundColor: '#F6F4EB' }]}>
-                  <Text style={styles.tariffPillLabel}>NORMAL (06:00-18:00)</Text>
-                  <Text style={styles.tariffPillRate}>₹5.20 / kWh</Text>
-                  <Text style={styles.tariffPillSave}>Standard</Text>
-                </View>
-                <View style={[styles.tariffPill, { backgroundColor: '#FDEEE9' }]}>
-                  <Text style={styles.tariffPillLabel}>PEAK (18:00-22:00)</Text>
-                  <Text style={styles.tariffPillRate}>₹7.50 / kWh</Text>
-                  <Text style={styles.tariffPillSave}>Rationed</Text>
-                </View>
-              </View>
-
-              {/* Weather-Aware Rule Notice */}
-              <View style={styles.weatherNoticeBox}>
-                <Text style={styles.weatherNoticeTitle}>
-                  🌧️ {isOdia ? 'ପାଣିପାଗ ସ୍ୱୟଂଚାଳିତ ନିୟମ:' : 'Weather-Aware Rule:'}
-                </Text>
-                <Text style={styles.weatherNoticeText}>
-                  {isOdia
-                    ? '୧୦ ମିମି ରୁ ଅଧିକ ବର୍ଷା ହେଲେ ପମ୍ପିଂ ସ୍ୱତଃ ସ୍ଥଗିତ ରହିବ, ଯାହାଦ୍ୱାରା ବିଦ୍ୟୁତ ଓ ଜଳ ଅପଚୟ ରୋକାଯାଏ।'
-                    : 'Pumping auto-pauses when rainfall exceeds 10mm to prevent waterlogging & electricity waste.'}
-                </Text>
-              </View>
-
-              <View style={styles.savingsBanner}>
-                <Text style={styles.savingsBannerText}>
-                  💰 {isOdia ? 'ମୋଟ ବିଦ୍ୟୁତ ସଞ୍ଚୟ: ₹୪୪,୫୯୦ (୩୮.୨% ଲାଭ)' : 'Net Cost Savings: ₹44,590 (38.2% vs Flat Baseline)'}
-                </Text>
-              </View>
-            </View>
-
-            {/* SECTION 2: WATER AND ENERGY AUDIT */}
-            <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <View>
-                  <Text style={styles.cardTitle}>
-                    💧 {isOdia ? 'ଜଳ ଓ ଶକ୍ତି ଅଡିଟ୍' : 'Water & Energy Audit'}
-                  </Text>
-                  <Text style={styles.cardDesc}>
-                    {isOdia
-                      ? 'ରାଜ୍ୟ ସରକାରୀ ମାନଦଣ୍ଡ ତୁଳନାରେ କାର୍ଯ୍ୟଦକ୍ଷତା'
-                      : 'Audited against Odisha Lift Irrigation design benchmarks'}
-                  </Text>
-                </View>
-                <View style={[styles.solverPill, { backgroundColor: '#DCEFE3' }]}>
-                  <Text style={[styles.solverPillText, { color: '#123D2C' }]}>BENCHMARK</Text>
-                </View>
-              </View>
-
-              {/* Specific Energy Consumption (SEC) Stat */}
-              <View style={styles.auditGrid}>
-                <View style={styles.auditCell}>
-                  <Text style={styles.auditCellLabel}>Specific Energy (SEC)</Text>
-                  <Text style={styles.auditCellNum}>0.260</Text>
-                  <Text style={styles.auditCellUnit}>kWh / 1,000 Litres</Text>
-                  <View style={styles.benchmarkPill}>
-                    <Text style={styles.benchmarkPillText}>Target: 0.280 (7.1% Better)</Text>
-                  </View>
-                </View>
-
-                <View style={styles.auditCell}>
-                  <Text style={styles.auditCellLabel}>Conveyance Loss</Text>
-                  <Text style={styles.auditCellNum}>12.68%</Text>
-                  <Text style={styles.auditCellUnit}>Intake to Tail Outlet</Text>
-                  <View style={styles.benchmarkPill}>
-                    <Text style={styles.benchmarkPillText}>Within 15% State Limit</Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Water Volume Flow Breakdown */}
-              <View style={styles.volumeAuditBox}>
-                <View style={styles.volumeRow}>
-                  <Text style={styles.volTextLabel}>Total Water Pumped at Intake:</Text>
-                  <Text style={styles.volTextVal}>14.2 Million L</Text>
-                </View>
-                <View style={styles.volumeRow}>
-                  <Text style={styles.volTextLabel}>Water Delivered to Beneficiaries:</Text>
-                  <Text style={styles.volTextVal}>12.4 Million L</Text>
-                </View>
-                <View style={styles.volumeRow}>
-                  <Text style={styles.volTextLabel}>Total Energy Consumed:</Text>
-                  <Text style={styles.volTextVal}>3,692 kWh</Text>
-                </View>
-                <View style={[styles.volumeRow, { borderBottomWidth: 0 }]}>
-                  <Text style={styles.volTextLabel}>CO₂ Emissions Mitigated (CEA):</Text>
-                  <Text style={[styles.volTextVal, { color: '#23865A' }]}>522 kg CO₂e</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* SECTION 3: PUMP FLEET HEALTH & PREDICTIVE DIAGNOSTICS */}
-            <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <View>
-                  <Text style={styles.cardTitle}>
-                    ⚙️ {isOdia ? 'ପମ୍ପ ସ୍ୱାସ୍ଥ୍ୟ ଓ ନିରୀକ୍ଷଣ' : 'Pump Fleet Health & Telemetry'}
-                  </Text>
-                  <Text style={styles.cardDesc}>
-                    {isOdia
-                      ? `${session?.schemeName || 'ଉଠା ଜଳସେଚନ ପ୍ରକଳ୍ପ'} • ସ୍ୱାସ୍ଥ୍ୟ ସ୍କୋର: ୮୮/୧୦୦ (ଗ୍ରେଡ୍ A)`
-                      : `${session?.schemeName || 'Assigned Lift Scheme'} • Health Score: 88/100 (Grade A)`}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Pump 1 */}
-              <View style={styles.pumpCard}>
-                <View style={styles.pumpHeader}>
-                  <View style={styles.pumpNameRow}>
-                    <View style={[styles.statusDot, { backgroundColor: '#23865A' }]} />
-                    <Text style={styles.pumpName}>Pump 01 • VT-50HP (138 L/s)</Text>
-                  </View>
-                  <View style={[styles.pumpStatusBadge, { backgroundColor: '#DCEFE3' }]}>
-                    <Text style={[styles.pumpStatusText, { color: '#123D2C' }]}>RUNNING</Text>
-                  </View>
-                </View>
-                <View style={styles.telemetryRow}>
-                  <Text style={styles.telemItem}>⚡ 58.4 A</Text>
-                  <Text style={styles.telemItem}>🌡️ 64.2°C</Text>
-                  <Text style={styles.telemItem}>〰️ 1.8 mm/s</Text>
-                  <Text style={[styles.telemItem, { fontWeight: '700', color: '#23865A' }]}>
-                    Health: 94%
-                  </Text>
-                </View>
-              </View>
-
-              {/* Pump 2 */}
-              <View style={styles.pumpCard}>
-                <View style={styles.pumpHeader}>
-                  <View style={styles.pumpNameRow}>
-                    <View style={[styles.statusDot, { backgroundColor: '#E7A23B' }]} />
-                    <Text style={styles.pumpName}>Pump 02 • VT-50HP (138 L/s)</Text>
-                  </View>
-                  <View style={[styles.pumpStatusBadge, { backgroundColor: '#FFF3E0' }]}>
-                    <Text style={[styles.pumpStatusText, { color: '#B7791F' }]}>STANDBY</Text>
-                  </View>
-                </View>
-                <View style={styles.telemetryRow}>
-                  <Text style={styles.telemItem}>⚡ Ready</Text>
-                  <Text style={styles.telemItem}>🌡️ 32.0°C</Text>
-                  <Text style={styles.telemItem}>〰️ 0.0 mm/s</Text>
-                  <Text style={[styles.telemItem, { fontWeight: '700', color: '#B7791F' }]}>
-                    Health: 91%
-                  </Text>
-                </View>
-              </View>
-
-              {/* Pump 3 */}
-              <View style={styles.pumpCard}>
-                <View style={styles.pumpHeader}>
-                  <View style={styles.pumpNameRow}>
-                    <View style={[styles.statusDot, { backgroundColor: '#D9534F' }]} />
-                    <Text style={styles.pumpName}>Pump 03 • VT-75HP (210 L/s)</Text>
-                  </View>
-                  <View style={[styles.pumpStatusBadge, { backgroundColor: '#FDEEE9' }]}>
-                    <Text style={[styles.pumpStatusText, { color: '#C0392B' }]}>WARNING</Text>
-                  </View>
-                </View>
-                <View style={styles.telemetryRow}>
-                  <Text style={styles.telemItem}>⚡ High Load</Text>
-                  <Text style={[styles.telemItem, { color: '#C0392B' }]}>🌡️ 78.4°C</Text>
-                  <Text style={[styles.telemItem, { color: '#C0392B' }]}>〰️ 5.6 mm/s</Text>
-                  <Text style={[styles.telemItem, { fontWeight: '700', color: '#C0392B' }]}>
-                    Health: 64%
-                  </Text>
-                </View>
-                <Text style={styles.warningAlertText}>
-                  ⚠️ Bearing vibration & high core winding temperature. Overhaul inspection requested.
-                </Text>
-              </View>
+              </TouchableOpacity>
             </View>
           </>
         )}

@@ -40,53 +40,62 @@ export default function InsightsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Cyclone Advisory Notice */}
-        {/* Live Open-Meteo & Rule-Based Engine Summary */}
+        {/* Today's Live Plot Weather Card */}
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardTitle}>
-              {isOdia ? 'ଜୀବନ୍ତ ପାଣିପାଗ ଓ ET0 ସୂଚନା' : 'Live Plot Weather & ET0'}
+              {isOdia ? 'ଆଜିର ପାଣିପାଗ ଓ ET0' : "Today's Plot Weather"}
             </Text>
             <Text style={styles.locationTag}>
               {liveWeather.status === 'live'
                 ? 'OPEN-METEO LIVE'
                 : liveWeather.status === 'loading'
                 ? 'SYNCING...'
-                : 'UNAVAILABLE'}
+                : 'OFFLINE'}
             </Text>
           </View>
           <Text style={styles.cardSubtitle}>
             {liveWeather.status === 'live'
               ? `${session?.district || 'Odisha'} • ET0: ${
                   liveWeather.todayEt0MmPerDay ?? '--'
-                } mm/day • 24h Rain: ${liveWeather.forecastRainfall24hMm ?? 0} mm (${
-                  liveWeather.forecastPrecipitationProbPct ?? 0
-                }%)`
-              : liveWeather.error || 'Weather sync unavailable offline; rule engine marks weather unavailable.'}
+                } mm/day`
+              : liveWeather.error || 'Weather sync unavailable offline.'}
           </Text>
 
-          {ruleRecommendation && recommendationExplanation ? (
-            <View
-              style={{
-                backgroundColor: '#F3F7EE',
-                borderRadius: 14,
-                padding: 12,
-                borderWidth: 1,
-                borderColor: '#DCE8D5',
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
-                RULE ENGINE v{ruleRecommendation.ruleVersion} •{' '}
-                {ruleRecommendation.decision.replace(/_/g, ' ')}
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1, backgroundColor: '#F8F6EF', borderRadius: 12, padding: 10 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.textSecondary }}>
+                {isOdia ? 'ଆର୍ଦ୍ରତା' : 'HUMIDITY'}
               </Text>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 }}>
-                {isOdia ? recommendationExplanation.or.headline : recommendationExplanation.en.headline}
-              </Text>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 3 }}>
-                {isOdia ? recommendationExplanation.or.summary : recommendationExplanation.en.summary}
+              <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2 }}>
+                {weather.forecast[0]?.humidityPercent ?? '--'}%
               </Text>
             </View>
-          ) : null}
+            <View style={{ flex: 1, backgroundColor: '#FDEEE9', borderRadius: 12, padding: 10 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.textSecondary }}>
+                {isOdia ? 'ତାପମାତ୍ରା' : 'TEMP'}
+              </Text>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: '#8A4A32', marginTop: 2 }}>
+                {weather.forecast[0]?.maxTempC ?? '--'}°C
+              </Text>
+            </View>
+            <View style={{ flex: 1, backgroundColor: '#EEF4F8', borderRadius: 12, padding: 10 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.textSecondary }}>
+                {isOdia ? 'ବର୍ଷା' : '24H RAIN'}
+              </Text>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: '#1D4F73', marginTop: 2 }}>
+                {liveWeather.status === 'live' ? `${liveWeather.forecastRainfall24hMm ?? 0} mm` : '--'}
+              </Text>
+            </View>
+            <View style={{ flex: 1, backgroundColor: '#EAF2E2', borderRadius: 12, padding: 10 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.textSecondary }}>
+                {isOdia ? 'ପବନ' : 'WIND'}
+              </Text>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: '#23865A', marginTop: 2 }}>
+                {weather.forecast[0]?.windSpeedKmh ?? '--'} km/h
+              </Text>
+            </View>
+          </View>
         </View>
 
         <View style={styles.cycloneCard}>
