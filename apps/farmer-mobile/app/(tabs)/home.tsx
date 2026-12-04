@@ -235,16 +235,16 @@ export default function HomeScreen() {
 
       const tasks = hasIrrigation
         ? [
-            isOdia ? 'ସନ୍ଧ୍ୟା ୫:୨୫ରେ ମାଇନର-୪ ଇନଲେଟ ଗେଟ ଯାଞ୍ଚ କରନ୍ତୁ' : 'Inspect Minor-4 inlet gate clearance at 17:25 IST',
-            isOdia ? 'ଜମିରେ ୩-୫ ସେମି ଜଳ ସ୍ତର ବଜାୟ ରଖନ୍ତୁ' : 'Maintain 3-5 cm standing water layer in plot',
-            isOdia ? 'ହିଡ଼ରେ କୌଣସି ଜଳ ନିଷ୍କାସନ ଫାଟ ଅଛି କି ନାହିଁ ଦେଖନ୍ତୁ' : 'Check tail-end field bunds for leaks',
-          ]
+          isOdia ? 'ସନ୍ଧ୍ୟା ୫:୨୫ରେ ମାଇନର-୪ ଇନଲେଟ ଗେଟ ଯାଞ୍ଚ କରନ୍ତୁ' : 'Inspect Minor-4 inlet gate clearance at 17:25 IST',
+          isOdia ? 'ଜମିରେ ୩-୫ ସେମି ଜଳ ସ୍ତର ବଜାୟ ରଖନ୍ତୁ' : 'Maintain 3-5 cm standing water layer in plot',
+          isOdia ? 'ହିଡ଼ରେ କୌଣସି ଜଳ ନିଷ୍କାସନ ଫାଟ ଅଛି କି ନାହିଁ ଦେଖନ୍ତୁ' : 'Check tail-end field bunds for leaks',
+        ]
         : hasRain
-        ? [
+          ? [
             isOdia ? 'ବର୍ଷା ଜଳ ସଂରକ୍ଷଣ ପାଇଁ ହିଡ଼କୁ ସୁଦୃଢ଼ କରନ୍ତୁ' : 'Strengthen field bunds to conserve rainwater',
             isOdia ? 'ଅତିରିକ୍ତ ଜଳ ନିଷ୍କାସନ ନାଳି ପ୍ରସ୍ତୁତ ରଖନ୍ତୁ' : 'Clear field drainage outlets for runoff control',
           ]
-        : [
+          : [
             isOdia ? 'ମାଟିର ଆର୍ଦ୍ରତା ଯାଞ୍ଚ କରନ୍ତୁ' : 'Monitor root-zone soil moisture level',
             isOdia ? 'ଆବଶ୍ୟକୀୟ ସାର ପ୍ରୟୋଗ କରନ୍ତୁ' : 'Top-dress nitrogen/potash per Odisha crop calendar',
           ];
@@ -460,8 +460,8 @@ export default function HomeScreen() {
                   ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
                     ? { backgroundColor: '#FDEEE9' }
                     : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
-                    ? { backgroundColor: '#E0F2E9' }
-                    : { backgroundColor: '#FFF4E0' },
+                      ? { backgroundColor: '#E0F2E9' }
+                      : { backgroundColor: '#FFF4E0' },
                 ]}
               >
                 <Text
@@ -470,8 +470,8 @@ export default function HomeScreen() {
                     ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
                       ? { color: '#B83B2B' }
                       : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
-                      ? { color: '#1A6B46' }
-                      : { color: '#8A5218' },
+                        ? { color: '#1A6B46' }
+                        : { color: '#8A5218' },
                   ]}
                 >
                   {ruleRecommendation.decision.replace(/_/g, ' ')}
@@ -589,8 +589,8 @@ export default function HomeScreen() {
                     ? `${requests.length} ଟି ଆବେଦନ ଦେଖନ୍ତୁ`
                     : `${requests.length} tracked • Live sync`
                   : isOdia
-                  ? 'ସ୍ଥିତି ଟ୍ରାକ୍ କରନ୍ତୁ'
-                  : 'Track approvals & SLA'}
+                    ? 'ସ୍ଥିତି ଟ୍ରାକ୍ କରନ୍ତୁ'
+                    : 'Track approvals & SLA'}
               </Text>
             </View>
           </TouchableOpacity>
@@ -661,7 +661,7 @@ export default function HomeScreen() {
                     4 -
                     ((ticker.ratePerUnit - Math.min(...ticker.history)) /
                       Math.max(0.25, Math.max(...ticker.history) - Math.min(...ticker.history))) *
-                      34
+                    34
                   }
                   r={3.5}
                   fill={tickerTrendColor}
@@ -799,9 +799,9 @@ export default function HomeScreen() {
               >
                 {soilReading
                   ? `${isSoilLive ? '🟢 LIVE' : '🟡 LAST'} ${soilReading.deviceId} • ${formatSensorAge(
-                      soilReading.recordedAt,
-                      isOdia
-                    )} (ADC ${soilReading.rawAdc})`
+                    soilReading.recordedAt,
+                    isOdia
+                  )} (ADC ${soilReading.rawAdc})`
                   : `🛰️ Calibrated via Sentinel-2 (NDVI: ${satellite?.ndvi || '0.68'})`}
               </Text>
             </View>
@@ -912,8 +912,8 @@ export default function HomeScreen() {
                   selectedDay.hasIrrigation
                     ? styles.statusTagGreen
                     : selectedDay.hasRain
-                    ? styles.statusTagBlue
-                    : styles.statusTagGray,
+                      ? styles.statusTagBlue
+                      : styles.statusTagGray,
                 ]}
               >
                 <Text
@@ -922,15 +922,15 @@ export default function HomeScreen() {
                     selectedDay.hasIrrigation
                       ? styles.statusTagTextGreen
                       : selectedDay.hasRain
-                      ? styles.statusTagTextBlue
-                      : styles.statusTagTextGray,
+                        ? styles.statusTagTextBlue
+                        : styles.statusTagTextGray,
                   ]}
                 >
                   {selectedDay.hasIrrigation
                     ? (isOdia ? 'ଜଳସେଚନ ଯୋଜନା' : 'Irrigation Day')
                     : selectedDay.hasRain
-                    ? (isOdia ? 'ବର୍ଷା ସତର୍କତା' : 'Rain Forecast')
-                    : (isOdia ? 'କେନାଲ ବିଶ୍ରାମ' : 'Canal Rest')}
+                      ? (isOdia ? 'ବର୍ଷା ସତର୍କତା' : 'Rain Forecast')
+                      : (isOdia ? 'କେନାଲ ବିଶ୍ରାମ' : 'Canal Rest')}
                 </Text>
               </View>
             </View>
