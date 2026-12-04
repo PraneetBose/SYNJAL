@@ -28,7 +28,11 @@ export default function IrrigationScreen() {
   const insets = useSafeAreaInsets();
   const {
     session,
+    farm,
+    crop,
     requests,
+    ruleRecommendation,
+    recommendationExplanation,
     submitIrrigationRequest,
     submitSupportTicket,
     refreshRequestsFromCloud,
@@ -331,6 +335,51 @@ export default function IrrigationScreen() {
                       {t.litres}
                     </Text>
                   </View>
+
+                  {ruleRecommendation ? (
+                    <View
+                      style={{
+                        backgroundColor: '#F3F7EE',
+                        borderRadius: 14,
+                        padding: 12,
+                        marginTop: 10,
+                        borderWidth: 1,
+                        borderColor: '#DCE8D5',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
+                        📏 {isOdia ? 'ନିୟମ-ଆଧାରିତ ଆକଳନ' : 'Rule Engine Target'}:{' '}
+                        {ruleRecommendation.decision.replace(/_/g, ' ')}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: COLORS.textPrimary, marginTop: 4 }}>
+                        {isOdia
+                          ? recommendationExplanation?.or.headline
+                          : recommendationExplanation?.en.headline}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 4 }}>
+                        {ruleRecommendation.estimatedWaterRequirementM3 !== null
+                          ? `Target: ${ruleRecommendation.estimatedWaterRequirementM3} m³ (${(
+                              ruleRecommendation.estimatedWaterRequirementLitres || 0
+                            ).toLocaleString('en-IN')} L)`
+                          : 'Target volume awaiting sensor/agronomic input'}
+                        {ruleRecommendation.costEstimate
+                          ? ` • ${ruleRecommendation.costEstimate.discom} Est. Power: ₹${ruleRecommendation.costEstimate.estimatedElectricityCostInr} (₹${ruleRecommendation.costEstimate.effectiveEnergyRateInrPerUnit}/u)`
+                          : ''}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          color: COLORS.textSecondary,
+                          fontStyle: 'italic',
+                          marginTop: 4,
+                        }}
+                      >
+                        {isOdia
+                          ? 'ପରାମର୍ଶ ମାତ୍ର — ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ପରେ ପମ୍ପ ଚାଲିବ।'
+                          : 'Advisory only — requires scheme authority approval.'}
+                      </Text>
+                    </View>
+                  ) : null}
 
                   {/* Urgency Selector */}
                   <Text style={[styles.inputLabel, { marginTop: 14 }]}>{t.urgencyLevel}</Text>

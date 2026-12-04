@@ -1,83 +1,146 @@
-import { useState, useEffect } from 'react';
+import { useMemo } from 'react';
+import {
+  resolveDiscomForDistrict,
+  resolveCropRule,
+  evaluateLocationTariffAndCost,
+  type OdishaDiscomCode,
+} from '../shared/irrigation-engine/index.ts';
 
 export interface EnergyTickPoint {
-  ratePerUnit: number; // ₹ per kWh (unit)
-  unitsConsumed: number; // kWh today
-  estimatedBillInr: number; // ₹ running bill today
-  deltaRate: number; // change vs previous tick
+  discom: OdishaDiscomCode;
+  discomName: string;
+  tariffOrderRef: string;
+  ratePerUnit: number; // ₹ per kWh effective OERC rate right now
+  standardRatePerUnit: number; // ₹1.50/kWh LT base rate
+  htRatePerUnit: number; // ₹1.40/kVAh HT base rate
+  solarWindowRate: number; // Effective rate during 08:00-16:00 Solar Hours
+  unitsConsumed: number; // Estimated kWh for recommended plot irrigation
+  estimatedBillInr: number; // Deterministic OERC electricity cost for plot irrigation
+  dowrWaterFeeInr: number; // DoWR Table 10.3 / 10.4 crop water rate for plot
+  totalIrrigationCostInr: number; // Electricity + Water rate total
+  savingsInr: number; // Savings when irrigating in optimal/solar window
+  deltaRate: number;
   deltaPercent: number;
   highRate: number;
   lowRate: number;
-  history: number[]; // recent prices for stock-style sparkline
+  history: number[]; // Deterministic 24-hour OERC ToD / agricultural rate curve (00:00..23:00)
   isHighTariff: boolean;
+  isSolarHours: boolean;
+  recommendedWindow: string;
   timestamp: string;
 }
 
 /**
- * Simulated Live Electric Unit & TOD Bill Ticker (Prototype Telemetry Stream)
- * Fluctuates smoothly like a live market ticker to visualize TOD unit rate highs & lows.
+ * Location-Based OERC FY 2026-27 Tariff & Rule-Based Cost of Irrigation Calculator.
+ * Replaces random-walk prototype numbers with deterministic Odisha DISCOM rates
+ * (TPWODL, TPCODL, TPNODL, TPSODL) + DoWR Tables 10.3/10.4 water pricing.
  */
-export function useLiveEnergyTicker(): EnergyTickPoint {
-  const [tick, setTick] = useState<EnergyTickPoint>(() => {
-    const initialHistory = [4.85, 5.1, 4.92, 4.65, 4.35, 3.9, 3.6, 3.85, 4.15, 4.45, 4.2, 4.32];
-    const startRate = initialHistory[initialHistory.length - 1];
-    const units = 48.6;
+export function useLocationEnergyTariff(params: {
+  district?: string;
+  plotAreaAcres?: number;
+  cropId?: string;
+  cropName?: string;
+  grossRequirementM3?: number | null;
+  isMegaLiftScheme?: boolean;
+}): EnergyTickPoint {
+  const district = params.district || 'Sambalpur';
+  const plotAreaAcres = params.plotAreaAcres && params.plotAreaAcres > 0 ? params.plotAreaAcres : 1.0;
+  const grossM3 = params.grossRequirementM3 ?? 120;
+
+  return useMemo(() => {
+    const discomCfg = resolveDiscomForDistrict(district);
+    const cropRule = resolveCropRule(params.cropId, params.cropName);
+    const nowHour = new Date().getHours();
+
+    const cost = evaluateLocationTariffAndCost({
+      district,
+      plotAreaAcres,
+      cropRule,
+      grossRequirementM3: grossM3,
+      isMegaLiftScheme: params.isMegaLiftScheme,
+      currentHour: nowHour,
+    });
+
+    // Deterministic 24-hour curve reflecting OERC ToD hours (Solar 08-16, Peak 18-24, Normal 00-08 & 16-18)
+    const history: number[] = Array.from({ length: 12 }, (_, idx) => {
+      const hr = idx * 2;
+      if (params.isMegaLiftScheme) {
+        return hr >= 8 && hr < 16 ? cost.solarWindowRateInrPerUnit : cost.peakOrStandardRateInrPerUnit;
+      }
+      // For LT Ag, flat ₹1.50/kWh with ₹0.10 prompt-payment rebate (₹1.40/kWh) vs GP Peak ₹6.82
+      return hr >= 8 && hr < 16
+        ? cost.solarWindowRateInrPerUnit
+        : hr >= 18
+        ? discomCfg.ltIrrigationRateInrPerKwh
+        : cost.effectiveEnergyRateInrPerUnit;
+    });
+
+    const isSolarHours =
+      nowHour >= discomCfg.solarHours.startHour && nowHour < discomCfg.solarHours.endHour;
+    const isPeakHours =
+      nowHour >= discomCfg.peakHours.startHour && nowHour < discomCfg.peakHours.endHour;
+
+    const deltaRate = Number((cost.effectiveEnergyRateInrPerUnit - cost.peakOrStandardRateInrPerUnit).toFixed(2));
+    const deltaPercent =
+      cost.peakOrStandardRateInrPerUnit > 0
+        ? Number(((deltaRate / cost.peakOrStandardRateInrPerUnit) * 100).toFixed(1))
+        : 0;
+
     return {
-      ratePerUnit: startRate,
-      unitsConsumed: units,
-      estimatedBillInr: Number((units * startRate).toFixed(2)),
-      deltaRate: -0.12,
-      deltaPercent: -2.7,
-      highRate: 7.45,
-      lowRate: 3.18,
-      history: initialHistory,
-      isHighTariff: startRate >= 5.5,
+      discom: discomCfg.discom,
+      discomName: discomCfg.discomName,
+      tariffOrderRef: discomCfg.tariffOrderRef,
+      ratePerUnit: cost.effectiveEnergyRateInrPerUnit,
+      standardRatePerUnit: discomCfg.ltIrrigationRateInrPerKwh,
+      htRatePerUnit: discomCfg.htIrrigationRateInrPerKvah,
+      solarWindowRate: cost.solarWindowRateInrPerUnit,
+      unitsConsumed: cost.estimatedEnergyKwh,
+      estimatedBillInr: cost.estimatedElectricityCostInr,
+      dowrWaterFeeInr: cost.estimatedPlotSeasonalWaterFeeInr,
+      totalIrrigationCostInr: Number(
+        (cost.estimatedElectricityCostInr + cost.estimatedPlotSeasonalWaterFeeInr).toFixed(2)
+      ),
+      savingsInr: cost.estimatedSavingsInr,
+      deltaRate,
+      deltaPercent,
+      highRate: Math.max(cost.peakOrStandardRateInrPerUnit, discomCfg.ltIrrigationRateInrPerKwh),
+      lowRate: cost.solarWindowRateInrPerUnit,
+      history,
+      isHighTariff: Boolean(params.isMegaLiftScheme && isPeakHours),
+      isSolarHours,
+      recommendedWindow: cost.recommendedOperatingWindow,
       timestamp: new Date().toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
-        second: '2-digit',
       }),
     };
+  }, [
+    district,
+    plotAreaAcres,
+    params.cropId,
+    params.cropName,
+    grossM3,
+    params.isMegaLiftScheme,
+  ]);
+}
+
+// Keep backward-compatible hook name for callers expecting default district/plot params
+export function useLiveEnergyTicker(
+  district?: string,
+  plotAreaAcres?: number,
+  cropId?: string,
+  cropName?: string,
+  grossRequirementM3?: number | null,
+  isMegaLiftScheme?: boolean
+): EnergyTickPoint {
+  return useLocationEnergyTariff({
+    district,
+    plotAreaAcres,
+    cropId,
+    cropName,
+    grossRequirementM3,
+    isMegaLiftScheme,
   });
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTick((prev) => {
-        // Mean-reverting random walk between ₹3.15 (off-peak) and ₹7.65 (peak)
-        const step = (Math.random() - 0.48) * 0.46;
-        let nextRate = Number((prev.ratePerUnit + step).toFixed(2));
-        if (nextRate < 3.15) nextRate = 3.22;
-        if (nextRate > 7.65) nextRate = 7.52;
-
-        const deltaRate = Number((nextRate - prev.ratePerUnit).toFixed(2));
-        const deltaPercent = Number(((deltaRate / prev.ratePerUnit) * 100).toFixed(2));
-        const nextUnits = Number((prev.unitsConsumed + Math.random() * 0.14).toFixed(2));
-        const nextBill = Number((nextUnits * nextRate).toFixed(2));
-        const nextHistory = [...prev.history.slice(1), nextRate];
-
-        return {
-          ratePerUnit: nextRate,
-          unitsConsumed: nextUnits,
-          estimatedBillInr: nextBill,
-          deltaRate,
-          deltaPercent,
-          highRate: Math.max(prev.highRate, nextRate),
-          lowRate: Math.min(prev.lowRate, nextRate),
-          history: nextHistory,
-          isHighTariff: nextRate >= 5.5,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          }),
-        };
-      });
-    }, 2200);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  return tick;
 }
 
 export function buildSparklinePath(
@@ -89,7 +152,7 @@ export function buildSparklinePath(
   if (!values || values.length < 2) return '';
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const span = Math.max(0.25, max - min);
+  const span = Math.max(0.15, max - min);
   const usableW = width - padding * 2;
   const usableH = height - padding * 2;
 

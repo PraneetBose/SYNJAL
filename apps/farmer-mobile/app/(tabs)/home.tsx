@@ -20,11 +20,8 @@ import Svg, { Path, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
 import { useFarmerData } from '../../src/services/storage';
 import { COLORS } from '../../src/theme/colors';
 import { getFormattedCurrentDate, getTimeGreeting } from '../../src/theme/i18n';
-import { useLiveEnergyTicker, buildSparklinePath } from '../../src/services/energyTicker';
-import {
-  useLiveSoilMoisture,
-  formatSensorAge,
-} from '../../src/services/soilSensorService';
+import { useLocationEnergyTariff, buildSparklinePath } from '../../src/services/energyTicker';
+import { formatSensorAge } from '../../src/services/soilSensorService';
 
 interface DaySchedule {
   date: Date;
@@ -48,11 +45,19 @@ export default function HomeScreen() {
     farm,
     crop,
     weather,
+    liveWeather,
     satellite,
     requests,
     notifications,
     language,
     t,
+    soilReading,
+    isSoilLive,
+    pairedSoilDeviceId,
+    updatePairedSoilDevice,
+    refreshSoilReading: refreshSoil,
+    ruleRecommendation,
+    recommendationExplanation,
     submitIrrigationRequest,
     updateFarmCoordinates,
   } = useFarmerData();
@@ -60,18 +65,20 @@ export default function HomeScreen() {
   const isOdia = language === 'or';
   const hasUnread = notifications.some((n) => !n.read);
 
-  // Live 1x1 Electric Unit & Bill Ticker
-  const ticker = useLiveEnergyTicker();
+  // Location-based OERC FY 2026-27 DISCOM Tariff & DoWR Irrigation Cost Calculator
+  const isMegaLiftScheme =
+    session?.schemeName?.toLowerCase().includes('mega') ||
+    session?.associatedSchemeId?.toLowerCase().includes('mega');
+  const ticker = useLocationEnergyTariff({
+    district: session?.district,
+    plotAreaAcres: farm?.totalAreaAcres,
+    cropId: crop?.cropId,
+    cropName: crop?.cropName,
+    grossRequirementM3: ruleRecommendation?.estimatedWaterRequirementM3 ?? null,
+    isMegaLiftScheme,
+  });
   const tickerPulse = useRef(new Animated.Value(1)).current;
 
-  // Live ESP32 Soil Moisture Sensor Feed
-  const {
-    reading: soilReading,
-    isLive: isSoilLive,
-    pairedDeviceId,
-    updatePairedDevice,
-    refresh: refreshSoil,
-  } = useLiveSoilMoisture(session?.farmerId);
   const [sensorModalVisible, setSensorModalVisible] = useState(false);
   const [deviceIdInput, setDeviceIdInput] = useState('ESP32-SOIL-01');
   const displaySoilPct = soilReading ? soilReading.moisturePercent : 29;
@@ -390,7 +397,7 @@ export default function HomeScreen() {
 
           <View style={styles.humidityDataRow}>
             <Text style={styles.hugeStatNumber}>
-              {weather.forecast[0]?.humidityPercent || '31.2'}%
+              {weather.forecast[0]?.humidityPercent ?? '--'}%
             </Text>
 
             {/* Mini Histogram Bars */}
@@ -404,21 +411,119 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* Three Stat Pills */}
+          {/* Three Stat Pills (Synced with Open-Meteo when live) */}
           <View style={styles.statPillsRow}>
             <View style={[styles.statPill, { backgroundColor: COLORS.badgePeach }]}>
-              <Text style={styles.statPillText}>🌡️ {weather.forecast[0]?.maxTempC || 28}°C</Text>
+              <Text style={styles.statPillText}>
+                🌡️ {weather.forecast[0]?.maxTempC ?? '--'}°C
+              </Text>
             </View>
 
             <View style={[styles.statPill, { backgroundColor: COLORS.badgeBlue }]}>
-              <Text style={styles.statPillText}>🌧️ {weather.forecast[0]?.rainfallMm || 22} mm</Text>
+              <Text style={styles.statPillText}>
+                🌧️ {weather.forecast[0]?.rainfallMm ?? 0} mm
+              </Text>
             </View>
 
             <View style={[styles.statPill, { backgroundColor: COLORS.badgeGreen }]}>
-              <Text style={styles.statPillText}>💨 {weather.forecast[0]?.windSpeedKmh || 4} m/s</Text>
+              <Text style={styles.statPillText}>
+                💨 {weather.forecast[0]?.windSpeedKmh ?? '--'} km/h
+              </Text>
             </View>
           </View>
+          {liveWeather.status === 'live' && liveWeather.todayEt0MmPerDay !== null ? (
+            <Text style={{ fontSize: 11, color: '#23865A', fontWeight: '600', marginTop: 8 }}>
+              ✓ Open-Meteo Live ({gpsData.district || session?.district}) • ET0:{' '}
+              {liveWeather.todayEt0MmPerDay} mm/day
+            </Text>
+          ) : (
+            <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 8 }}>
+              {liveWeather.status === 'loading'
+                ? 'Syncing Open-Meteo plot weather...'
+                : 'Offline mode — weather forecast sync pending'}
+            </Text>
+          )}
         </View>
+
+        {/* DETERMINISTIC RULE-BASED IRRIGATION DECISION CARD */}
+        {ruleRecommendation && recommendationExplanation ? (
+          <View style={styles.ruleCard}>
+            <View style={styles.ruleHeaderRow}>
+              <View style={styles.ruleTagPill}>
+                <Text style={styles.ruleTagText}>
+                  RULE ENGINE v{ruleRecommendation.ruleVersion}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.ruleStatusChip,
+                  ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
+                    ? { backgroundColor: '#FDEEE9' }
+                    : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
+                    ? { backgroundColor: '#E0F2E9' }
+                    : { backgroundColor: '#FFF4E0' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.ruleStatusText,
+                    ruleRecommendation.decision === 'IRRIGATION_REQUIRED'
+                      ? { color: '#B83B2B' }
+                      : ruleRecommendation.decision === 'NO_IRRIGATION_REQUIRED'
+                      ? { color: '#1A6B46' }
+                      : { color: '#8A5218' },
+                  ]}
+                >
+                  {ruleRecommendation.decision.replace(/_/g, ' ')}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.ruleHeadline}>
+              {isOdia ? recommendationExplanation.or.headline : recommendationExplanation.en.headline}
+            </Text>
+            <Text style={styles.ruleSummary}>
+              {isOdia ? recommendationExplanation.or.summary : recommendationExplanation.en.summary}
+            </Text>
+
+            <View style={styles.ruleMetricsRow}>
+              <View style={styles.ruleMetricBox}>
+                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଆବଶ୍ୟକ ଜଳ' : 'WATER NEED'}</Text>
+                <Text style={styles.ruleMetricVal}>
+                  {ruleRecommendation.estimatedWaterRequirementM3 !== null
+                    ? `${ruleRecommendation.estimatedWaterRequirementM3} m³`
+                    : '—'}
+                </Text>
+              </View>
+              <View style={styles.ruleMetricBox}>
+                <Text style={styles.ruleMetricLabel}>
+                  {ruleRecommendation.costEstimate?.discom || ticker.discom} POWER
+                </Text>
+                <Text style={styles.ruleMetricVal}>
+                  {ruleRecommendation.costEstimate
+                    ? `₹${ruleRecommendation.costEstimate.estimatedElectricityCostInr}`
+                    : `₹${ticker.ratePerUnit.toFixed(2)}/u`}
+                </Text>
+              </View>
+              <View style={styles.ruleMetricBox}>
+                <Text style={styles.ruleMetricLabel}>{isOdia ? 'ଉତ୍ତମ ସମୟ' : 'BEST WINDOW'}</Text>
+                <Text style={styles.ruleMetricVal} numberOfLines={1}>
+                  {ruleRecommendation.costEstimate?.recommendedOperatingWindow || '08:00–16:00'}
+                </Text>
+              </View>
+            </View>
+
+            {ruleRecommendation.warnings.length > 0 ? (
+              <Text style={styles.ruleWarnText}>ℹ️ {ruleRecommendation.warnings[0]}</Text>
+            ) : null}
+
+            <Text style={styles.ruleAdvisoryNote}>
+              {isOdia
+                ? 'ପରାମର୍ଶ ମାତ୍ର — ପମ୍ପ ଚଳାଇବା ପାଇଁ ଅଧିକାରୀଙ୍କ ଅନୁମୋଦନ ଆବଶ୍ୟକ।'
+                : 'Advisory only — pump scheduling requires scheme authority approval.'}
+            </Text>
+          </View>
+        ) : null}
 
         {/* CARD 2: ACTION CARD (+ Irrigate this evening - Matches Reference Image) */}
         <TouchableOpacity
@@ -486,7 +591,7 @@ export default function HomeScreen() {
               <View style={styles.tileLiveTag}>
                 <View style={[styles.tileLiveDot, { backgroundColor: tickerTrendColor }]} />
                 <Text style={styles.tileLiveLabel}>
-                  {isOdia ? 'ବିଦ୍ୟୁତ ଦର' : 'UNIT RATE'}
+                  {ticker.discom}
                 </Text>
               </View>
               <View
@@ -549,9 +654,9 @@ export default function HomeScreen() {
 
             <View style={styles.tileBottomMeta}>
               <Text style={styles.tileHiLo}>
-                H:{ticker.highRate.toFixed(1)} L:{ticker.lowRate.toFixed(1)}
+                Sol:{ticker.lowRate.toFixed(1)} Ag:{ticker.highRate.toFixed(1)}
               </Text>
-              <Text style={styles.tileBillText}>₹{ticker.estimatedBillInr.toFixed(0)} est</Text>
+              <Text style={styles.tileBillText}>₹{ticker.estimatedBillInr.toFixed(0)} pwr</Text>
             </View>
           </TouchableOpacity>
 
@@ -600,7 +705,7 @@ export default function HomeScreen() {
             </View>
             <TouchableOpacity
               onPress={() => {
-                setDeviceIdInput(pairedDeviceId);
+                setDeviceIdInput(pairedSoilDeviceId);
                 setSensorModalVisible(true);
               }}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -1142,7 +1247,7 @@ export default function HomeScreen() {
               <TouchableOpacity
                 style={styles.modalSubmitBtn}
                 onPress={() => {
-                  void updatePairedDevice(deviceIdInput);
+                  void updatePairedSoilDevice(deviceIdInput);
                   setSensorModalVisible(false);
                 }}
               >
@@ -1157,6 +1262,85 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  ruleCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#DCE8D5',
+  },
+  ruleHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  ruleTagPill: {
+    backgroundColor: '#EAF2E2',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  ruleTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  ruleStatusChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  ruleStatusText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  ruleHeadline: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 4,
+  },
+  ruleSummary: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+    marginBottom: 12,
+  },
+  ruleMetricsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  ruleMetricBox: {
+    flex: 1,
+    backgroundColor: '#F8F6EF',
+    borderRadius: 12,
+    padding: 9,
+  },
+  ruleMetricLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  ruleMetricVal: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    marginTop: 2,
+  },
+  ruleWarnText: {
+    fontSize: 11,
+    color: '#8A4A32',
+    marginTop: 4,
+  },
+  ruleAdvisoryNote: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    fontStyle: 'italic',
+    marginTop: 4,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background, // Exact warm cream canvas #F6F4EB

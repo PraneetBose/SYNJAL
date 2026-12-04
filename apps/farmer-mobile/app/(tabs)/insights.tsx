@@ -8,7 +8,18 @@ import { COLORS } from '../../src/theme/colors';
 export default function InsightsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { weather, satelliteObs, farm, language, t } = useFarmerData();
+  const {
+    weather,
+    liveWeather,
+    ruleRecommendation,
+    recommendationExplanation,
+    satelliteObs,
+    farm,
+    session,
+    language,
+    t,
+  } = useFarmerData();
+  const isOdia = language === 'or';
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top, 24) + 6 }]}>
@@ -30,6 +41,54 @@ export default function InsightsScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Cyclone Advisory Notice */}
+        {/* Live Open-Meteo & Rule-Based Engine Summary */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.cardTitle}>
+              {isOdia ? 'ଜୀବନ୍ତ ପାଣିପାଗ ଓ ET0 ସୂଚନା' : 'Live Plot Weather & ET0'}
+            </Text>
+            <Text style={styles.locationTag}>
+              {liveWeather.status === 'live'
+                ? 'OPEN-METEO LIVE'
+                : liveWeather.status === 'loading'
+                ? 'SYNCING...'
+                : 'UNAVAILABLE'}
+            </Text>
+          </View>
+          <Text style={styles.cardSubtitle}>
+            {liveWeather.status === 'live'
+              ? `${session?.district || 'Odisha'} • ET0: ${
+                  liveWeather.todayEt0MmPerDay ?? '--'
+                } mm/day • 24h Rain: ${liveWeather.forecastRainfall24hMm ?? 0} mm (${
+                  liveWeather.forecastPrecipitationProbPct ?? 0
+                }%)`
+              : liveWeather.error || 'Weather sync unavailable offline; rule engine marks weather unavailable.'}
+          </Text>
+
+          {ruleRecommendation && recommendationExplanation ? (
+            <View
+              style={{
+                backgroundColor: '#F3F7EE',
+                borderRadius: 14,
+                padding: 12,
+                borderWidth: 1,
+                borderColor: '#DCE8D5',
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primary }}>
+                RULE ENGINE v{ruleRecommendation.ruleVersion} •{' '}
+                {ruleRecommendation.decision.replace(/_/g, ' ')}
+              </Text>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 }}>
+                {isOdia ? recommendationExplanation.or.headline : recommendationExplanation.en.headline}
+              </Text>
+              <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 3 }}>
+                {isOdia ? recommendationExplanation.or.summary : recommendationExplanation.en.summary}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
         <View style={styles.cycloneCard}>
           <View style={styles.cycloneHeaderRow}>
             <View style={styles.cycloneBadge}>

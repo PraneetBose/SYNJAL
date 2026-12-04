@@ -16,7 +16,11 @@ import type {
   NotificationItem,
 } from '../shared/types';
 import type { SupportedLanguage } from '../theme/i18n';
-import { ODISHA_CROP_CALENDARS, ODISHA_LIFT_SCHEMES } from '../shared/constants/odisha';
+import {
+  ODISHA_CROP_CALENDARS,
+  ODISHA_LIFT_SCHEMES,
+  getSchemesForDistrict,
+} from '../shared/constants/odisha';
 
 export interface MobileFarmerSession {
   farmerId: string; // e.g. JAL-OD-482910
@@ -291,7 +295,7 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
     let cloudFarmId: string | undefined = existingFarms?.[0]?.id;
 
     if (!cloudFarmId) {
-      const { data: insertedFarm } = await supabaseMobile
+      let { data: insertedFarm, error: farmErr } = await supabaseMobile
         .from('farms')
         .insert({
           farmer_id: session.farmerId,
@@ -304,6 +308,24 @@ async function syncAccountToSupabase(account: PersistedFarmerAccount): Promise<b
         })
         .select('id')
         .single();
+
+      // If district programme scheme_id isn't seeded in public.schemes yet, retry with NULL FK cleanly
+      if (farmErr) {
+        const retryFarm = await supabaseMobile
+          .from('farms')
+          .insert({
+            farmer_id: session.farmerId,
+            name: farm.name,
+            total_area_acres: farm.totalAreaAcres,
+            scheme_id: null,
+            village: session.village,
+            latitude: farm.coordinates.latitude,
+            longitude: farm.coordinates.longitude,
+          })
+          .select('id')
+          .single();
+        insertedFarm = retryFarm.data;
+      }
 
       cloudFarmId = insertedFarm?.id;
     } else {
@@ -434,6 +456,35 @@ async function withTimeout<T>(promiseLike: PromiseLike<T>, ms = 8000): Promise<T
  * Push a single irrigation request / raised ticket + notification immediately to Supabase
  * so it appears on the Admin & Official Web Portal right away.
  */
+export async function pushNotificationToSupabase(
+  farmerId: string,
+  notif: NotificationItem
+): Promise<boolean> {
+  try {
+    const res = await withTimeout(
+      supabaseMobile.from('notifications').upsert(
+        {
+          id: notif.id,
+          recipient_user_id: farmerId,
+          recipient_role: 'farmer',
+          title: notif.title,
+          odia_title: notif.odiaTitle || null,
+          message: notif.message,
+          odia_message: notif.odiaMessage || null,
+          type: notif.type,
+          read: notif.read,
+          created_at: notif.createdAt,
+        },
+        { onConflict: 'id' }
+      ),
+      6000
+    );
+    return !res.error;
+  } catch {
+    return false;
+  }
+}
+
 export async function pushSingleRequestToSupabase(
   session: MobileFarmerSession,
   req: IrrigationRequest,
@@ -463,7 +514,7 @@ export async function pushSingleRequestToSupabase(
       8000
     );
 
-    // If farmer_profiles wasn't on Supabase yet (FK error 23503), sync profile first then retry once
+    // If farmer_profiles or district scheme_id wasn't seeded in Supabase yet, recover cleanly
     if (reqErr && fallbackAccount) {
       await withTimeout(syncAccountToSupabase(fallbackAccount), 9000);
       const retry = await withTimeout(
@@ -473,30 +524,23 @@ export async function pushSingleRequestToSupabase(
       reqErr = retry.error;
     }
 
+    if (reqErr && String(reqErr.message || '').toLowerCase().includes('scheme')) {
+      const retryNullScheme = await withTimeout(
+        supabaseMobile
+          .from('irrigation_requests')
+          .upsert({ ...payload, scheme_id: null }, { onConflict: 'id' }),
+        8000
+      );
+      reqErr = retryNullScheme.error;
+    }
+
     if (reqErr) {
       console.warn('Direct request upsert notice:', reqErr.message);
       return { ok: false, error: reqErr.message };
     }
 
     if (notif) {
-      await withTimeout(
-        supabaseMobile.from('notifications').upsert(
-          {
-            id: notif.id,
-            recipient_user_id: session.farmerId,
-            recipient_role: 'farmer',
-            title: notif.title,
-            odia_title: notif.odiaTitle || null,
-            message: notif.message,
-            odia_message: notif.odiaMessage || null,
-            type: notif.type,
-            read: notif.read,
-            created_at: notif.createdAt,
-          },
-          { onConflict: 'id' }
-        ),
-        6000
-      );
+      await pushNotificationToSupabase(session.farmerId, notif);
     }
 
     return { ok: true };
@@ -631,8 +675,12 @@ async function fetchAccountFromSupabase(
 
   const fp = fpRows[0];
   const farmerId: string = fp.farmer_id;
-  const matchedScheme =
-    ODISHA_LIFT_SCHEMES.find((s) => s.id === fp.associated_scheme_id) || ODISHA_LIFT_SCHEMES[0];
+  const districtSchemes = getSchemesForDistrict(fp.district_id || fp.district_name || '');
+  const matchedDistrictScheme =
+    districtSchemes.find((s) => s.id === fp.associated_scheme_id) ||
+    ODISHA_LIFT_SCHEMES.find((s) => s.id === fp.associated_scheme_id) ||
+    districtSchemes[0] ||
+    ODISHA_LIFT_SCHEMES[0];
 
   const lang: SupportedLanguage = fp.preferred_language === 'or' ? 'or' : 'en';
   const districtDisplay =
@@ -652,8 +700,8 @@ async function fetchAccountFromSupabase(
     block: blockDisplay,
     gramPanchayat: fp.gram_panchayat || '',
     village: fp.village || '',
-    associatedSchemeId: fp.associated_scheme_id || matchedScheme.id,
-    schemeName: fp.scheme_name || matchedScheme.name,
+    associatedSchemeId: fp.associated_scheme_id || matchedDistrictScheme.id,
+    schemeName: fp.scheme_name || matchedDistrictScheme.name,
     language: lang,
     onboardingCompleted: true,
   };

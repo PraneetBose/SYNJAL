@@ -19,6 +19,12 @@ import {
   INITIAL_SCHEME_HEALTH_SCORES,
 } from '../shared/data/seedData';
 import { ODISHA_LIFT_SCHEMES } from '../shared/constants/odisha';
+import {
+  evaluateIrrigationRecommendation,
+  explainRecommendationBilingual,
+  resolveDiscomForDistrict,
+  type RuleBasedRecommendation,
+} from '../shared/irrigation-engine/index.ts';
 
 export interface CopilotMessage {
   id: string;
@@ -39,14 +45,23 @@ export interface CopilotFarmerContext {
   schemeName?: string;
   farmName?: string;
   totalAreaAcres?: number;
+  soilType?: string;
+  cropId?: string;
   cropName?: string;
   cropSeason?: string;
+  sowingDate?: string;
   currentStageName?: string;
   currentStageDay?: number;
   recommendedDepthMm?: number;
   requestsCount?: number;
   latestRequestHours?: number;
   latestRequestStatus?: string;
+  soilMoisturePercent?: number | null;
+  soilMoistureRecordedAtIso?: string | null;
+  et0MmPerDay?: number | null;
+  forecastRainfall24hMm?: number | null;
+  recentRainfallMm?: number | null;
+  ruleRecommendation?: RuleBasedRecommendation | null;
 }
 
 export interface CopilotQueryRequest {
@@ -257,28 +272,28 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
     .filter(Boolean)
     .join('\n');
 
-  // 1. Try live multimodal model endpoint first
-  const liveAnswer = await callMultimodalVisionModel(
-    req.prompt || (req.imageBase64 ? 'Please analyze this photo from my farm.' : 'Give me irrigation advice.'),
-    systemContext,
-    req.language,
-    req.imageBase64,
-    req.imageMimeType
-  );
-
-  if (liveAnswer) {
-    return {
-      answer: liveAnswer,
-      odiaAnswer: req.language === 'or' ? liveAnswer : undefined,
-      toolsExecuted: ['synjal_agro_ai'],
-      authorizedContextSummary: `${fName} (${fId}) • ${fVillage}`,
-      dataClassification: 'authorized_records_consulted',
-      usedLiveModel: true,
-    };
-  }
-
-  // 2. Smart personalized offline / fallback advisory engine
+  // 1. Optional multimodal vision ONLY when farmer explicitly attaches a camera/field photo
+  // (Zero LLM calls for irrigation, schedule, tariff, or weather recommendations)
   if (req.imageBase64) {
+    const liveAnswer = await callMultimodalVisionModel(
+      req.prompt || 'Please analyze this photo from my farm.',
+      systemContext,
+      req.language,
+      req.imageBase64,
+      req.imageMimeType
+    );
+
+    if (liveAnswer) {
+      return {
+        answer: liveAnswer,
+        odiaAnswer: req.language === 'or' ? liveAnswer : undefined,
+        toolsExecuted: ['field_photo_vision'],
+        authorizedContextSummary: `${fName} (${fId}) • Photo inspected`,
+        dataClassification: 'authorized_records_consulted',
+        usedLiveModel: true,
+      };
+    }
+
     return {
       answer: `Photo received for ${fFarm} (${fCrop}, ${fStage}). Checklist based on your plot profile:\n• Leaf/Canopy Check: Look for yellowing tips (nitrogen deficit or water stress) or brown spots (sheath blight risk in humid weather).\n• Moisture Check: Ensure ${fDepth} mm depth is maintained without prolonged stagnation.\n• Tip: Connect to mobile data or verify your AI key access in Cloud Console for automated visual diagnosis.`,
       odiaAnswer: `ଆପଣଙ୍କ ${fFarm} (${fCrop}) ର ଫଟୋ ଗ୍ରହଣ କରାଯାଇଛି।\n• ପତ୍ର ଯାଞ୍ଚ: ପତ୍ର ହଳଦିଆ ପଡ଼ିଥିଲେ ଯବକ୍ଷାରଜାନ ଅଭାବ କିମ୍ବା ପାଣି କମ୍ ଥାଇପାରେ।\n• ଜଳ ସ୍ତର: ବର୍ତ୍ତମାନର ${fStage} ପର୍ଯ୍ୟାୟ ପାଇଁ ${fDepth} ମିମି ଜଳ ଗଭୀରତା ବଜାୟ ରଖନ୍ତୁ।`,
@@ -289,15 +304,55 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
     };
   }
 
+  // Deterministic Rule-Based Engine evaluation (zero LLM calls)
+  const recommendation: RuleBasedRecommendation =
+    ctx?.ruleRecommendation ||
+    evaluateIrrigationRecommendation({
+      farmerId: fId || 'farmer_unknown',
+      farmId: 'farm_1',
+      plotId: 'plot_1',
+      district: fDistrict,
+      plotAreaAcres: ctx?.totalAreaAcres || 1,
+      soilType: ctx?.soilType || 'Sandy Loam',
+      cropId: ctx?.cropId,
+      cropName: fCrop,
+      sowingDate: ctx?.sowingDate || new Date(Date.now() - Math.max(1, fDay) * 86400000).toISOString().slice(0, 10),
+      soilMoisturePercent: ctx?.soilMoisturePercent ?? null,
+      soilMoistureRecordedAtIso: ctx?.soilMoistureRecordedAtIso ?? null,
+      et0MmPerDay: ctx?.et0MmPerDay ?? null,
+      forecastRainfall24hMm: ctx?.forecastRainfall24hMm ?? null,
+      recentRainfallMm: ctx?.recentRainfallMm ?? null,
+      schemeName: fScheme,
+      isMegaLiftScheme: fScheme.toLowerCase().includes('mega'),
+    });
+  const exp = explainRecommendationBilingual(recommendation);
+  const discomCfg = resolveDiscomForDistrict(fDistrict);
+
   if (req.userSession.role === 'farmer') {
-    if (q.includes('irrigate') || q.includes('water') || q.includes('panicle') || q.includes('crop') || q.includes('stage')) {
-      toolsExecuted.push('get_farmer_data', 'get_weather_advisory', 'get_satellite_observations');
+    if (
+      q.includes('irrigate') ||
+      q.includes('water') ||
+      q.includes('panicle') ||
+      q.includes('crop') ||
+      q.includes('stage') ||
+      q.includes('should i') ||
+      q.includes('schedule')
+    ) {
+      toolsExecuted.push('rule_irrigation_engine', 'soil_moisture_evaluator', 'location_tariff_engine');
+      const waterSummary =
+        recommendation.estimatedWaterRequirementM3 !== null
+          ? ` Est. water: ${recommendation.estimatedWaterRequirementM3} m³ (${(recommendation.estimatedWaterRequirementLitres || 0).toLocaleString('en-IN')} L).`
+          : '';
+      const costSummary = recommendation.costEstimate
+        ? ` Est. ${recommendation.costEstimate.discom} power cost: ₹${recommendation.costEstimate.estimatedElectricityCostInr} (optimal window: ${recommendation.costEstimate.recommendedOperatingWindow}).`
+        : '';
       return {
-        answer: `Hello ${fName}, based on ${fFarm} (${fArea} in ${fVillage}, ${fDistrict}), your ${fCrop} is currently in ${fStage} (Day ${fDay}). Recommended target depth is ${fDepth} mm. Dry conditions are expected across ${fDistrict} for the next 48 hours before light rain around Dec 4, so watering during your off-peak ${fScheme} slot is advised.`,
-        odiaAnswer: `ନମସ୍କାର ${fName}, ଆପଣଙ୍କ ${fVillage} (${fDistrict}) ସ୍ଥିତ କ୍ଷେତରେ ${fCrop} ବର୍ତ୍ତମାନ ${fStage} ପର୍ଯ୍ୟାୟରେ (ଦିନ ${fDay}) ଅଛି। ସୁପାରିଶ କରାଯାଇଥିବା ଜଳ ଗଭୀରତା ${fDepth} ମିମି। ଆଗାମୀ ୪୮ ଘଣ୍ଟା ପାଗ ଶୁଖିଲା ଥିବାରୁ ନିର୍ଦ୍ଧାରିତ ସମୟରେ ଜଳସେଚନ କରିବା ଉଚିତ।`,
+        answer: `[Rule Engine v${recommendation.ruleVersion} • ${recommendation.decision} | Priority: ${recommendation.priority}]\n${exp.en.headline} — ${exp.en.summary}${waterSummary}${costSummary}\nAdvisory only; submit a water request for scheme authority approval.`,
+        odiaAnswer: `[ନିୟମ ଇଞ୍ଜିନ ${recommendation.ruleVersion}] ${exp.or.headline}\n${exp.or.summary}`,
         toolsExecuted,
-        authorizedContextSummary: `${fName} (${fId}) • ${fVillage}`,
+        authorizedContextSummary: `${fName} (${fId}) • ${fDistrict} (${discomCfg.discom})`,
         dataClassification: 'authorized_records_consulted',
+        usedLiveModel: false,
       };
     }
 
@@ -311,6 +366,7 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
           toolsExecuted,
           authorizedContextSummary: `Farmer ID: ${fId}`,
           dataClassification: 'authorized_records_consulted',
+          usedLiveModel: false,
         };
       }
       return {
@@ -319,17 +375,35 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
         toolsExecuted,
         authorizedContextSummary: `Farmer ID: ${fId}`,
         dataClassification: 'authorized_records_consulted',
+        usedLiveModel: false,
       };
     }
 
-    if (q.includes('cyclone') || q.includes('rain') || q.includes('weather') || q.includes('bill') || q.includes('electric') || q.includes('tariff')) {
-      toolsExecuted.push('get_weather_advisory');
+    if (
+      q.includes('cyclone') ||
+      q.includes('rain') ||
+      q.includes('weather') ||
+      q.includes('bill') ||
+      q.includes('electric') ||
+      q.includes('tariff') ||
+      q.includes('cost')
+    ) {
+      toolsExecuted.push('location_tariff_engine', 'live_weather_adapter');
+      const costInfo = recommendation.costEstimate;
+      const rainText =
+        ctx?.forecastRainfall24hMm !== null && ctx?.forecastRainfall24hMm !== undefined
+          ? `24h forecast rain: ${ctx.forecastRainfall24hMm} mm${ctx.et0MmPerDay ? `, ET0: ${ctx.et0MmPerDay} mm/day` : ''}.`
+          : 'Live Open-Meteo rain telemetry unavailable offline.';
+      const costText = costInfo
+        ? `Under OERC FY 2026-27 (${discomCfg.discomName}), your ${fDistrict} LT irrigation rate is ₹${discomCfg.ltIrrigationRateInrPerKwh.toFixed(2)}/kWh (Solar window ${costInfo.recommendedOperatingWindow}: ₹${costInfo.solarWindowRateInrPerUnit.toFixed(2)}/unit). Plot electricity est.: ₹${costInfo.estimatedElectricityCostInr}; DoWR seasonal water fee: ₹${costInfo.estimatedPlotSeasonalWaterFeeInr}.`
+        : `Under OERC FY 2026-27 (${discomCfg.discomName}), ${fDistrict} LT irrigation rate is ₹${discomCfg.ltIrrigationRateInrPerKwh.toFixed(2)}/kWh.`;
       return {
-        answer: `Advisory for ${fDistrict} (${fVillage}): Dry weather (~31°C) for 48 hours; light rain (~12mm) possible around Dec 4. Under TOD billing, off-peak pumping (22:00–06:00) costs ₹3.20/kWh vs ₹7.50/kWh peak, saving ~38% on electricity.`,
-        odiaAnswer: `${fDistrict} (${fVillage}) ପାଇଁ ସୂଚନା: ଆଗାମୀ ୪୮ ଘଣ୍ଟା ପାଗ ଶୁଖିଲା ରହିବ (~୩୧°C) ଏବଂ ଡିସେମ୍ବର ୪ରେ ହାଲୁକା ବର୍ଷା ସମ୍ଭାବନା ଅଛି। ଅଫ୍-ପିକ୍ ସମୟରେ (₹୩.୨୦/kWh) ପମ୍ପ ଚଲାଇଲେ ପ୍ରାୟ ୩୮% ବିଦ୍ୟୁତ ସଞ୍ଚୟ ହୁଏ।`,
+        answer: `${rainText} ${costText}`,
+        odiaAnswer: `${fDistrict} (${discomCfg.discom}) ବିଦ୍ୟୁତ ଓ ପାଣିପାଗ ସୂଚନା: ${costInfo ? `ଆନୁମାନିକ ବିଦ୍ୟୁତ ଖର୍ଚ୍ଚ ₹${costInfo.estimatedElectricityCostInr} (${costInfo.recommendedOperatingWindow})` : `OERC ଦର ₹${discomCfg.ltIrrigationRateInrPerKwh.toFixed(2)}/ୟୁନିଟ୍`}।`,
         toolsExecuted,
-        authorizedContextSummary: `${fDistrict} Advisory`,
+        authorizedContextSummary: `${fDistrict} • ${discomCfg.discom} OERC FY 2026-27`,
         dataClassification: 'authorized_records_consulted',
+        usedLiveModel: false,
       };
     }
   }
@@ -372,12 +446,13 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
     }
   }
 
-  toolsExecuted.push('get_weather_advisory');
+  toolsExecuted.push('rule_irrigation_engine');
   return {
-    answer: `SYNJAL Agro AI is ready for ${fName} (${fVillage}). Ask me about your ${fCrop} watering needs, request status, electricity unit rates, weather forecast, or tap the Camera icon to inspect a crop or field photo.`,
-    odiaAnswer: `SYNJAL କୃଷି AI ପ୍ରସ୍ତୁତ (${fName})। ଆପଣ ${fCrop} ଜଳସେଚନ, ଆବେଦନ ସ୍ଥିତି, ବିଦ୍ୟୁତ ଦର, ପାଣିପାଗ ସୂଚନା ପଚାରିପାରିବେ କିମ୍ବା କ୍ୟାମେରାରୁ ଫଟୋ ପଠାଇ ପରୀକ୍ଷା କରିପାରିବେ।`,
+    answer: `[Rule Engine v${recommendation.ruleVersion} • ${recommendation.decision}] ${exp.en.headline} — ${exp.en.summary} (${discomCfg.discom}: ₹${discomCfg.ltIrrigationRateInrPerKwh.toFixed(2)}/kWh LT). Tap Camera for crop photo inspection.`,
+    odiaAnswer: `[ନିୟମ ଇଞ୍ଜିନ ${recommendation.ruleVersion}] ${exp.or.headline} — ${exp.or.summary}`,
     toolsExecuted,
     authorizedContextSummary: `${fName} • ${fDistrict}`,
     dataClassification: 'authorized_records_consulted',
+    usedLiveModel: false,
   };
 }

@@ -41,7 +41,16 @@ export const SynjalAiChatView: React.FC<SynjalAiChatViewProps> = ({
   isModal = false,
 }) => {
   const insets = useSafeAreaInsets();
-  const { session, farm, crop, requests, language } = useFarmerData();
+  const {
+    session,
+    farm,
+    crop,
+    requests,
+    language,
+    soilReading,
+    liveWeather,
+    ruleRecommendation,
+  } = useFarmerData();
   const scrollRef = useRef<ScrollView>(null);
 
   const isOdia = language === 'or';
@@ -205,14 +214,25 @@ export const SynjalAiChatView: React.FC<SynjalAiChatViewProps> = ({
           schemeName: session.schemeName,
           farmName: farm?.name,
           totalAreaAcres: farm?.totalAreaAcres,
+          soilType: farm?.plots?.[0]?.soilType,
+          cropId: crop?.cropId,
           cropName: crop?.cropName,
           cropSeason: crop?.season,
+          sowingDate: crop?.sowingDate,
           currentStageName: crop?.currentStageName,
           currentStageDay: crop?.currentStageDay,
           recommendedDepthMm: crop?.recommendedDepthMm,
           requestsCount: requests.length,
           latestRequestHours: requests[0]?.requestedHours,
           latestRequestStatus: requests[0]?.status,
+          soilMoisturePercent: soilReading?.moisturePercent ?? null,
+          soilMoistureRecordedAtIso: soilReading?.recordedAt ?? null,
+          et0MmPerDay: liveWeather.status === 'live' ? liveWeather.todayEt0MmPerDay : null,
+          forecastRainfall24hMm:
+            liveWeather.status === 'live' ? liveWeather.forecastRainfall24hMm : null,
+          recentRainfallMm:
+            liveWeather.status === 'live' ? liveWeather.recentRainfallMm : null,
+          ruleRecommendation,
         },
       });
 

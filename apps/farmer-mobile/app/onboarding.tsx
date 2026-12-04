@@ -16,7 +16,12 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFarmerData } from '../src/services/storage';
 import { COLORS } from '../src/theme/colors';
-import { ODISHA_DISTRICTS, ODISHA_LIFT_SCHEMES, ODISHA_CROP_CALENDARS } from '../src/shared/constants/odisha';
+import {
+  ODISHA_DISTRICTS,
+  ODISHA_CROP_CALENDARS,
+  getSchemesForDistrict,
+  type DistrictManagementScheme,
+} from '../src/shared/constants/odisha';
 import { sendFarmerEmailOtp, verifyFarmerEmailOtp } from '../src/services/emailAuthService';
 
 export default function OnboardingScreen() {
@@ -39,11 +44,31 @@ export default function OnboardingScreen() {
   const [address, setAddress] = useState('');
 
   const [selectedDistrict, setSelectedDistrict] = useState(ODISHA_DISTRICTS[0].name);
+  const [districtSearch, setDistrictSearch] = useState('');
   const [block, setBlock] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [village, setVillage] = useState('');
 
-  const [selectedScheme, setSelectedScheme] = useState(ODISHA_LIFT_SCHEMES[0]);
+  const districtObj =
+    ODISHA_DISTRICTS.find((d) => d.name === selectedDistrict) || ODISHA_DISTRICTS[0];
+  const districtSchemes = getSchemesForDistrict(districtObj.id);
+  const filteredDistricts = ODISHA_DISTRICTS.filter((d) => {
+    const q = districtSearch.trim().toLowerCase();
+    if (!q) return true;
+    return d.name.toLowerCase().includes(q) || d.odiaName.includes(districtSearch.trim());
+  });
+
+  const [selectedScheme, setSelectedScheme] = useState<DistrictManagementScheme>(
+    () => getSchemesForDistrict(ODISHA_DISTRICTS[0].id)[0]
+  );
+
+  const handleSelectDistrict = (districtName: string, districtId: string) => {
+    setSelectedDistrict(districtName);
+    const matched = getSchemesForDistrict(districtId);
+    if (matched.length > 0) {
+      setSelectedScheme(matched[0]);
+    }
+  };
   const [totalAreaAcres, setTotalAreaAcres] = useState('');
   const [plotsCount, setPlotsCount] = useState('1');
 
@@ -324,18 +349,31 @@ export default function OnboardingScreen() {
             </View>
           )}
 
-          {/* STEP 3: Geographic Details */}
+          {/* STEP 3: Geographic Details (All 30 Odisha Districts + Basin Context) */}
           {step === 3 && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>{t.step3Title}</Text>
 
-              <Text style={styles.inputLabel}>{t.districtLabel}</Text>
+              <Text style={styles.inputLabel}>
+                {t.districtLabel} ({ODISHA_DISTRICTS.length} Odisha Districts)
+              </Text>
+              <TextInput
+                style={styles.input}
+                value={districtSearch}
+                onChangeText={setDistrictSearch}
+                placeholder={
+                  language === 'or'
+                    ? 'ଜିଲ୍ଲା ଖୋଜନ୍ତୁ (ଯଥା: Puri, Kalahandi, Khordha)...'
+                    : 'Search district (e.g. Khordha, Puri, Kalahandi)...'
+                }
+                placeholderTextColor={COLORS.textMuted}
+              />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow}>
-                {ODISHA_DISTRICTS.map((d) => (
+                {filteredDistricts.map((d) => (
                   <TouchableOpacity
                     key={d.id}
                     style={[styles.chip, selectedDistrict === d.name && styles.chipActive]}
-                    onPress={() => setSelectedDistrict(d.name)}
+                    onPress={() => handleSelectDistrict(d.name, d.id)}
                   >
                     <Text
                       style={[
@@ -348,6 +386,17 @@ export default function OnboardingScreen() {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
+
+              {districtObj.basinContext ? (
+                <View style={styles.basinContextBox}>
+                  <Text style={styles.basinContextTitle}>
+                    🌊 {districtObj.name} • {districtObj.basinContext}
+                  </Text>
+                  <Text style={styles.basinContextSub}>
+                    OLIC Coverage: {(districtObj.olicProgrammes || ['CLIP']).join(' • ')}
+                  </Text>
+                </View>
+              ) : null}
 
               <Text style={styles.inputLabel}>{t.blockLabel}</Text>
               <TextInput
@@ -382,34 +431,62 @@ export default function OnboardingScreen() {
             </View>
           )}
 
-          {/* STEP 4: Scheme & Land Area */}
+          {/* STEP 4: District-Wise Management Scheme & Land Area */}
           {step === 4 && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>{t.step4Title}</Text>
 
-              <Text style={styles.inputLabel}>{t.schemeLabel}</Text>
-              {ODISHA_LIFT_SCHEMES.map((sch) => (
-                <TouchableOpacity
-                  key={sch.id}
-                  style={[
-                    styles.schemeOption,
-                    selectedScheme.id === sch.id && styles.schemeOptionActive,
-                  ]}
-                  onPress={() => setSelectedScheme(sch)}
-                >
-                  <Text
+              <Text style={styles.inputLabel}>
+                {t.schemeLabel} — {districtObj.name}
+              </Text>
+              {districtSchemes.map((sch) => {
+                const isSelected = selectedScheme.id === sch.id;
+                const badgeText =
+                  sch.verificationStatus === 'verified'
+                    ? '✓ Verified OLIC'
+                    : sch.verificationStatus === 'official_document'
+                    ? '📄 DoWR / CWC Named'
+                    : 'ℹ️ OLIC Programme';
+
+                return (
+                  <TouchableOpacity
+                    key={sch.id}
                     style={[
-                      styles.schemeName,
-                      selectedScheme.id === sch.id && styles.schemeNameActive,
+                      styles.schemeOption,
+                      isSelected && styles.schemeOptionActive,
                     ]}
+                    onPress={() => setSelectedScheme(sch)}
                   >
-                    {sch.name}
-                  </Text>
-                  <Text style={styles.schemeSub}>
-                    {sch.districtId.toUpperCase()} • Command Area: {sch.commandAreaHectares} Ha
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <View style={styles.schemeHeaderRow}>
+                      <Text
+                        style={[
+                          styles.schemeName,
+                          { flex: 1 },
+                          isSelected && styles.schemeNameActive,
+                        ]}
+                      >
+                        {sch.name}
+                      </Text>
+                      <View
+                        style={[
+                          styles.schemeBadge,
+                          sch.verificationStatus === 'verified'
+                            ? styles.schemeBadgeVerified
+                            : sch.verificationStatus === 'official_document'
+                            ? styles.schemeBadgeDoc
+                            : styles.schemeBadgeIndicative,
+                        ]}
+                      >
+                        <Text style={styles.schemeBadgeText}>{badgeText}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.schemeSub}>
+                      {sch.agency} • {sch.basinContext}
+                    </Text>
+                    <Text style={styles.schemeNote}>{sch.note}</Text>
+                  </TouchableOpacity>
+                );
+              })}
 
               <Text style={[styles.inputLabel, { marginTop: 16 }]}>{t.farmAreaLabel}</Text>
               <TextInput
@@ -786,6 +863,55 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
   },
   schemeSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 3,
+  },
+  schemeNote: {
+    fontSize: 10,
+    color: COLORS.textMuted,
+    marginTop: 4,
+    lineHeight: 14,
+  },
+  schemeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  schemeBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  schemeBadgeVerified: {
+    backgroundColor: '#DCEFE3',
+  },
+  schemeBadgeDoc: {
+    backgroundColor: '#E3EEF8',
+  },
+  schemeBadgeIndicative: {
+    backgroundColor: '#F3EFE0',
+  },
+  schemeBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#1E231C',
+  },
+  basinContextBox: {
+    backgroundColor: '#EDF4E8',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#D5E4CC',
+  },
+  basinContextTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  basinContextSub: {
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 2,

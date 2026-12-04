@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react';
 import type {
   FarmerProfile,
   Farm,
@@ -15,6 +23,14 @@ import {
 import { ODISHA_CROP_CALENDARS, ODISHA_LIFT_SCHEMES } from '../shared/constants/odisha';
 import { TRANSLATIONS, SupportedLanguage } from '../theme/i18n';
 import { generateUniqueFarmerId } from './emailAuthService';
+import { useLiveWeather, type LiveWeatherState } from './weatherService';
+import { useLiveSoilMoisture, type SoilSensorReading } from './soilSensorService';
+import {
+  evaluateIrrigationRecommendation,
+  explainRecommendationBilingual,
+  SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT,
+  type RuleBasedRecommendation,
+} from '../shared/irrigation-engine/index.ts';
 import {
   MobileFarmerSession,
   PersistedFarmerAccount,
@@ -24,6 +40,7 @@ import {
   findRegisteredAccount,
   computeCropStageFromSowing,
   pushSingleRequestToSupabase,
+  pushNotificationToSupabase,
   fetchLatestRequestsAndNotifications,
 } from './farmerDbService';
 
@@ -36,6 +53,14 @@ interface FarmerContextType {
   crop: FarmCropRecord | null;
   requests: IrrigationRequest[];
   weather: WeatherDataPayload;
+  liveWeather: LiveWeatherState;
+  soilReading: SoilSensorReading | null;
+  isSoilLive: boolean;
+  pairedSoilDeviceId: string;
+  updatePairedSoilDevice: (deviceId: string) => Promise<void>;
+  refreshSoilReading: () => Promise<void>;
+  ruleRecommendation: RuleBasedRecommendation | null;
+  recommendationExplanation: ReturnType<typeof explainRecommendationBilingual> | null;
   satellite: SatelliteObservation;
   satelliteObs: SatelliteObservation;
   notifications: NotificationItem[];
@@ -97,6 +122,143 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [language, setLanguageState] = useState<SupportedLanguage>('en');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isOnline] = useState<boolean>(true);
+
+  const soilState = useLiveSoilMoisture(session?.farmerId);
+  const liveWeather = useLiveWeather(
+    farm?.coordinates?.latitude,
+    farm?.coordinates?.longitude,
+    session?.district || 'Sambalpur'
+  );
+  const lastDryAlertAtRef = useRef<number>(0);
+
+  const ruleRecommendation = useMemo<RuleBasedRecommendation | null>(() => {
+    if (!session || !farm || !crop) return null;
+
+    const matchedScheme = ODISHA_LIFT_SCHEMES.find(
+      (s) => s.id === session.associatedSchemeId
+    );
+    const isMegaLift =
+      session.schemeName.toLowerCase().includes('mega lift') ||
+      session.associatedSchemeId.toLowerCase().includes('mega');
+
+    const latestWaterReq = requests.find(
+      (r) => r.requestCategory !== 'electricity' && r.status === 'approved'
+    );
+
+    return evaluateIrrigationRecommendation({
+      farmerId: session.farmerId,
+      farmId: farm.id,
+      plotId: farm.plots[0]?.id || 'plot_1',
+      district: session.district || 'Sambalpur',
+      block: session.block,
+      plotAreaAcres: farm.totalAreaAcres || 1,
+      soilType: farm.plots?.[0]?.soilType || 'Sandy Loam',
+      cropId: crop.cropId,
+      cropName: crop.cropName,
+      sowingDate: crop.sowingDate,
+      lastIrrigationAtIso: latestWaterReq?.submittedAt || null,
+      soilMoisturePercent: soilState.reading ? soilState.reading.moisturePercent : null,
+      soilMoistureRecordedAtIso: soilState.reading ? soilState.reading.recordedAt : null,
+      recentRainfallMm:
+        liveWeather.status === 'live' ? liveWeather.recentRainfallMm : null,
+      forecastRainfall24hMm:
+        liveWeather.status === 'live' ? liveWeather.forecastRainfall24hMm : null,
+      forecastPrecipitationProbPct:
+        liveWeather.status === 'live' ? liveWeather.forecastPrecipitationProbPct : null,
+      et0MmPerDay: liveWeather.status === 'live' ? liveWeather.todayEt0MmPerDay : null,
+      schemeId: session.associatedSchemeId,
+      schemeName: session.schemeName,
+      isMegaLiftScheme: isMegaLift,
+      pumps: matchedScheme
+        ? matchedScheme.pumps.map((p) => ({
+            pumpId: p.id,
+            pumpName: p.name,
+            status: 'idle' as const,
+            ratingKw: p.ratingKw,
+            flowRateLps: p.flowRateLps,
+          }))
+        : undefined,
+      farmerUrgency: requests[0]?.urgency || 'routine',
+      maxSensorStaleMinutes: 30,
+    });
+  }, [
+    session,
+    farm,
+    crop,
+    requests,
+    soilState.reading,
+    liveWeather.status,
+    liveWeather.recentRainfallMm,
+    liveWeather.forecastRainfall24hMm,
+    liveWeather.forecastPrecipitationProbPct,
+    liveWeather.todayEt0MmPerDay,
+  ]);
+
+  const recommendationExplanation = useMemo(
+    () => (ruleRecommendation ? explainRecommendationBilingual(ruleRecommendation) : null),
+    [ruleRecommendation]
+  );
+
+  // Soil moisture < 30% automatic deterministic notification alert (30-min debounce)
+  useEffect(() => {
+    const reading = soilState.reading;
+    const activeSession = latestStateRef.current.session;
+    const activeFarm = latestStateRef.current.farm;
+    const activeCrop = latestStateRef.current.crop;
+    const activeProfile = latestStateRef.current.farmerProfile;
+    if (!reading || !activeSession || !activeFarm || !activeCrop || !activeProfile) return;
+
+    const isFresh =
+      Date.now() - new Date(reading.recordedAt).getTime() <= 15 * 60 * 1000;
+    if (!isFresh || reading.moisturePercent >= SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT) return;
+
+    const nowMs = Date.now();
+    if (nowMs - lastDryAlertAtRef.current < 30 * 60 * 1000) return;
+
+    const recentExisting = latestStateRef.current.notifications.find(
+      (n) =>
+        n.id.startsWith('notif_dry_') &&
+        nowMs - new Date(n.createdAt).getTime() < 30 * 60 * 1000
+    );
+    if (recentExisting) {
+      lastDryAlertAtRef.current = nowMs;
+      return;
+    }
+
+    lastDryAlertAtRef.current = nowMs;
+    const nowIso = new Date(nowMs).toISOString();
+    const estCostText = ruleRecommendation?.costEstimate
+      ? ` Est. ${ruleRecommendation.costEstimate.discom} power cost: ₹${ruleRecommendation.costEstimate.estimatedElectricityCostInr}.`
+      : '';
+    const dryNotif: NotificationItem = {
+      id: `notif_dry_${Math.floor(nowMs / 60000)}`,
+      recipientUserId: activeSession.farmerId,
+      recipientRole: 'farmer',
+      title: `Low Soil Moisture Alert (${reading.moisturePercent.toFixed(0)}%)`,
+      odiaTitle: `ମାଟି ଆର୍ଦ୍ରତା କମ୍ ସତର୍କତା (${reading.moisturePercent.toFixed(0)}%)`,
+      message: `Sensor ${reading.deviceId} reported ${reading.moisturePercent.toFixed(0)}% soil moisture (<${SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT}% threshold) in ${activeCrop.cropName}.${estCostText} Open Water Requests for approval.`,
+      odiaMessage: `ସେନ୍ସର ${reading.deviceId} ରୁ ମାଟି ଆର୍ଦ୍ରତା ${reading.moisturePercent.toFixed(0)}% (<${SOIL_MOISTURE_DRY_ALERT_THRESHOLD_PCT}%) ଚିହ୍ନଟ ହୋଇଛି। ଜଳସେଚନ ଆବେଦନ କରନ୍ତୁ।`,
+      type: 'warning',
+      createdAt: nowIso,
+      read: false,
+    };
+
+    const nextNotifications = [
+      dryNotif,
+      ...latestStateRef.current.notifications.filter((n) => n.id !== dryNotif.id),
+    ];
+    setNotifications(nextNotifications);
+    void saveActiveSessionFile({
+      session: activeSession,
+      farmerProfile: activeProfile,
+      farm: activeFarm,
+      crop: activeCrop,
+      requests: latestStateRef.current.requests,
+      notifications: nextNotifications,
+      updatedAt: nowIso,
+    });
+    void pushNotificationToSupabase(activeSession.farmerId, dryNotif);
+  }, [soilState.reading, ruleRecommendation]);
 
   const latestStateRef = useRef({
     session,
@@ -623,6 +785,7 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const currentTranslations = TRANSLATIONS[language] || TRANSLATIONS.en;
+  const effectiveWeather = liveWeather.payload || weather;
 
   return (
     <FarmerContext.Provider
@@ -632,7 +795,15 @@ export const FarmerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         farm,
         crop,
         requests,
-        weather,
+        weather: effectiveWeather,
+        liveWeather,
+        soilReading: soilState.reading,
+        isSoilLive: soilState.isLive,
+        pairedSoilDeviceId: soilState.pairedDeviceId,
+        updatePairedSoilDevice: soilState.updatePairedDevice,
+        refreshSoilReading: () => soilState.refresh(),
+        ruleRecommendation,
+        recommendationExplanation,
         satellite,
         satelliteObs: satellite,
         notifications,

@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Defs, LinearGradient, Stop, Circle, Line } from 'react-native-svg';
 import { TrendingUp, TrendingDown, Zap, ArrowLeft } from 'lucide-react-native';
 import { useFarmerData } from '../src/services/storage';
-import { useLiveEnergyTicker, buildSparklinePath } from '../src/services/energyTicker';
+import { useLocationEnergyTariff, buildSparklinePath } from '../src/services/energyTicker';
 import { COLORS } from '../src/theme/colors';
 
 const CHART_WIDTH = Dimensions.get('window').width - 76;
@@ -23,12 +23,22 @@ const CHART_HEIGHT = 175;
 export default function EnergyTickerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { session, language } = useFarmerData();
-  const ticker = useLiveEnergyTicker();
+  const { session, farm, crop, ruleRecommendation, language } = useFarmerData();
+  const isMegaLift =
+    session?.schemeName?.toLowerCase().includes('mega') ||
+    session?.associatedSchemeId?.toLowerCase().includes('mega');
+  const ticker = useLocationEnergyTariff({
+    district: session?.district,
+    plotAreaAcres: farm?.totalAreaAcres,
+    cropId: crop?.cropId,
+    cropName: crop?.cropName,
+    grossRequirementM3: ruleRecommendation?.estimatedWaterRequirementM3 ?? null,
+    isMegaLiftScheme: isMegaLift,
+  });
   const [range, setRange] = useState<'LIVE' | 'TODAY' | 'SLABS'>('LIVE');
 
   const isOdia = language === 'or';
-  const isUp = ticker.deltaRate >= 0;
+  const isUp = ticker.deltaRate > 0;
   // In electricity tariff context, high spike is coral/amber warning; low drop is green saving
   const trendColor = ticker.isHighTariff ? '#D9534F' : '#23865A';
 
@@ -45,8 +55,8 @@ export default function EnergyTickerScreen() {
     ? `${linePath} L ${(CHART_WIDTH - 10).toFixed(1)} ${CHART_HEIGHT - 4} L 10 ${CHART_HEIGHT - 4} Z`
     : '';
 
-  const flatBaselineBill = Number((ticker.unitsConsumed * 6.4).toFixed(2));
-  const estSavings = Math.max(0, Number((flatBaselineBill - ticker.estimatedBillInr).toFixed(2)));
+  const flatBaselineBill = Number((ticker.unitsConsumed * ticker.highRate).toFixed(2));
+  const estSavings = ticker.savingsInr > 0 ? ticker.savingsInr : Math.max(0, Number((flatBaselineBill - ticker.estimatedBillInr).toFixed(2)));
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top, 24) + 6 }]}>
@@ -63,15 +73,15 @@ export default function EnergyTickerScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={styles.pageTitle}>
-            {isOdia ? 'ବିଦ୍ୟୁତ ୟୁନିଟ୍ ଓ ବିଲ୍ ଟିକର୍' : 'Live Electric Unit & Bill'}
+            {isOdia ? 'ବିଦ୍ୟୁତ ଦର ଓ ଜଳସେଚନ ଖର୍ଚ୍ଚ' : 'Location Power & Water Cost'}
           </Text>
           <Text style={styles.pageSub}>
-            {session?.schemeName || (isOdia ? 'ଉଠା ଜଳସେଚନ ପ୍ରକଳ୍ପ' : 'Lift Irrigation Scheme')}
+            {ticker.discom} ({session?.district || 'Odisha'}) • {ticker.tariffOrderRef}
           </Text>
         </View>
         <View style={styles.liveChip}>
           <View style={styles.liveDot} />
-          <Text style={styles.liveChipText}>SIMULATED LIVE</Text>
+          <Text style={styles.liveChipText}>{ticker.discom} OERC</Text>
         </View>
       </View>
 
@@ -83,7 +93,7 @@ export default function EnergyTickerScreen() {
         <View style={styles.card}>
           <View style={styles.priceHeaderRow}>
             <View>
-              <Text style={styles.symbolLabel}>ODISHA GRID TOD • ₹ / UNIT (kWh)</Text>
+              <Text style={styles.symbolLabel}>{ticker.discom} AGRI TARIFF • ₹ / UNIT</Text>
               <Animated.Text style={[styles.hugePrice, { transform: [{ scale: pulseScale }] }]}>
                 ₹{ticker.ratePerUnit.toFixed(2)}
               </Animated.Text>
@@ -104,14 +114,18 @@ export default function EnergyTickerScreen() {
           </View>
 
           <Text style={styles.tickTimestamp}>
-            {isOdia ? 'ଶେଷ ଅପଡେଟ୍:' : 'Updated:'} {ticker.timestamp} IST •{' '}
-            {ticker.isHighTariff
+            {isOdia ? 'ଅପଡେଟ୍:' : 'Evaluated:'} {ticker.timestamp} IST •{' '}
+            {ticker.isSolarHours
               ? isOdia
-                ? 'ଅଧିକ ଦର (ପିକ୍ ସମୟ)'
-                : 'Peak Tariff Alert'
+                ? `ସୌର ସଞ୍ଚୟ ସମୟ (${ticker.recommendedWindow})`
+                : `Solar Saver Window (${ticker.recommendedWindow})`
+              : ticker.isHighTariff
+              ? isOdia
+                ? 'ପିକ୍ ଦର ସମୟ'
+                : 'Peak Tariff Window'
               : isOdia
-              ? 'କମ୍ ଦର (ସଞ୍ଚୟ ସମୟ)'
-              : 'Low / Optimal Tariff Window'}
+              ? 'ମାନକ OERC କୃଷି ଦର'
+              : 'Standard OERC Ag Tariff'}
           </Text>
 
           {/* Animated SVG Stock-Market Line Graph */}
@@ -178,61 +192,77 @@ export default function EnergyTickerScreen() {
         {/* High / Low & Live Bill Stats Grid */}
         <View style={styles.gridRow}>
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>TODAY HIGH (PEAK)</Text>
-            <Text style={[styles.statVal, { color: '#D9534F' }]}>₹{ticker.highRate.toFixed(2)}</Text>
-            <Text style={styles.statSub}>per kWh unit</Text>
+            <Text style={styles.statLabel}>LT AG STANDARD (OERC)</Text>
+            <Text style={[styles.statVal, { color: COLORS.textPrimary }]}>
+              ₹{ticker.standardRatePerUnit.toFixed(2)}
+            </Text>
+            <Text style={styles.statSub}>per kWh (₹0.10 prompt rebate)</Text>
           </View>
 
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>TODAY LOW (SAVING)</Text>
-            <Text style={[styles.statVal, { color: '#23865A' }]}>₹{ticker.lowRate.toFixed(2)}</Text>
-            <Text style={styles.statSub}>per kWh unit</Text>
+            <Text style={styles.statLabel}>SOLAR WINDOW (08–16)</Text>
+            <Text style={[styles.statVal, { color: '#23865A' }]}>
+              ₹{ticker.solarWindowRate.toFixed(2)}
+            </Text>
+            <Text style={styles.statSub}>optimal {ticker.recommendedWindow}</Text>
           </View>
         </View>
 
         <View style={styles.gridRow}>
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>{isOdia ? 'ବ୍ୟବହୃତ ୟୁନିଟ୍' : 'UNITS USED TODAY'}</Text>
+            <Text style={styles.statLabel}>
+              {isOdia ? 'ଆନୁମାନିକ ଶକ୍ତି (kWh)' : 'EST. IRRIGATION POWER'}
+            </Text>
             <Text style={styles.statVal}>{ticker.unitsConsumed.toFixed(1)} kWh</Text>
-            <Text style={styles.statSub}>Live scheme feed</Text>
+            <Text style={styles.statSub}>
+              DoWR Water Fee: ₹{ticker.dowrWaterFeeInr.toFixed(0)}/yr
+            </Text>
           </View>
 
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>{isOdia ? 'ଆନୁମାନିକ ବିଲ୍' : 'EST. RUNNING BILL'}</Text>
+            <Text style={styles.statLabel}>
+              {isOdia ? 'ଆନୁମାନିକ ବିଲ୍ + ସଞ୍ଚୟ' : 'EST. POWER + WATER COST'}
+            </Text>
             <Text style={[styles.statVal, { color: COLORS.primary }]}>
-              ₹{ticker.estimatedBillInr.toFixed(0)}
+              ₹{ticker.estimatedBillInr.toFixed(0)} + ₹{ticker.dowrWaterFeeInr.toFixed(0)}
             </Text>
             <Text style={[styles.statSub, { color: '#23865A', fontWeight: '700' }]}>
-              Saved ₹{estSavings.toFixed(0)} vs flat
+              Save ₹{estSavings.toFixed(0)} in Solar window
             </Text>
           </View>
         </View>
 
-        {/* TOD Tariff Guide Card */}
+        {/* OERC FY 2026-27 Tariff & DoWR Rate Card */}
         <View style={styles.card}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
             <Zap size={18} color={COLORS.primary} />
             <Text style={[styles.sectionTitle, { marginLeft: 8, marginBottom: 0 }]}>
-              {isOdia ? 'TOD ବିଦ୍ୟୁତ ଦର ସୂଚୀ' : 'How Dynamic TOD Unit Billing Works'}
+              {isOdia
+                ? 'OERC ୨୦୨୬-୨୭ ବିଦ୍ୟୁତ ଓ DoWR ଜଳ ଦର'
+                : 'OERC FY 2026-27 & DoWR Cost Schedule'}
             </Text>
           </View>
 
           <View style={styles.slabRow}>
-            <Text style={styles.slabTime}>22:00 – 06:00 (Off-Peak)</Text>
-            <Text style={[styles.slabRate, { color: '#23865A' }]}>₹3.20 / unit (LOW)</Text>
+            <Text style={styles.slabTime}>LT Irrigation / Pumping (Sl. 3)</Text>
+            <Text style={[styles.slabRate, { color: '#23865A' }]}>₹1.50/kWh (₹1.40 prompt)</Text>
           </View>
           <View style={styles.slabRow}>
-            <Text style={styles.slabTime}>06:00 – 18:00 (Normal)</Text>
-            <Text style={styles.slabRate}>₹5.20 / unit</Text>
+            <Text style={styles.slabTime}>HT Lift Irrigation (Sl. 15)</Text>
+            <Text style={styles.slabRate}>₹1.40/kVAh</Text>
+          </View>
+          <View style={styles.slabRow}>
+            <Text style={styles.slabTime}>Mega Lift Solar (08:00–16:00)</Text>
+            <Text style={[styles.slabRate, { color: '#23865A' }]}>₹2.00/kVAh ToD Rebate</Text>
           </View>
           <View style={[styles.slabRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.slabTime}>18:00 – 22:00 (Peak)</Text>
-            <Text style={[styles.slabRate, { color: '#D9534F' }]}>₹7.50 / unit (HIGH)</Text>
+            <Text style={styles.slabTime}>DoWR Gazette No. 494 Water Rate</Text>
+            <Text style={styles.slabRate}>₹{ticker.dowrWaterFeeInr.toFixed(0)}/yr for plot</Text>
           </View>
 
           <View style={styles.protoBanner}>
             <Text style={styles.protoText}>
-              ℹ️ Prototype Notice: Values stream simulated unit fluctuations until live RS-485 smart meters are connected at the pump house.
+              ℹ️ Computed offline from {ticker.discomName} OERC FY 2026-27 order and Odisha DoWR Gazette Tables 10.3/10.4 for {session?.district || 'your district'}.
             </Text>
           </View>
 

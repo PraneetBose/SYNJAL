@@ -2,10 +2,15 @@
  * Odisha Geographical & Agro-Climatic Data Constants
  */
 
+export type OlicProgrammeCode = 'CLIP' | 'DBW' | 'STW' | 'LIP_REVIVAL';
+
 export interface DistrictInfo {
   id: string;
   name: string;
   odiaName: string;
+  basinContext?: string;
+  olicProgrammes?: OlicProgrammeCode[];
+  validationNote?: string;
   blocks: {
     id: string;
     name: string;
@@ -19,6 +24,9 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
     id: 'sambalpur',
     name: 'Sambalpur',
     odiaName: 'ସମ୍ବଲପୁର',
+    basinContext: 'Mahanadi basin; Hirakud reservoir/command',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Hirakud reservoir/canal command and local lift assets',
     blocks: [
       {
         id: 'dhankauda',
@@ -44,6 +52,9 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
     id: 'bargarh',
     name: 'Bargarh',
     odiaName: 'ବରଗଡ଼',
+    basinContext: 'Mahanadi basin; Hirakud command context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Hirakud canal command/offtake and local lift sources',
     blocks: [
       {
         id: 'attabira',
@@ -69,6 +80,9 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
     id: 'cuttack',
     name: 'Cuttack',
     odiaName: 'କଟକ',
+    basinContext: 'Mahanadi and Brahmani deltaic systems; Baitarani fringe',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm barrage/canal command, delta channels and local lift sources',
     blocks: [
       {
         id: 'banki',
@@ -94,6 +108,9 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
     id: 'puri',
     name: 'Puri',
     odiaName: 'ପୁରୀ',
+    basinContext: 'Mahanadi delta and coastal drainage',
+    olicProgrammes: ['CLIP', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'DBW excluded in OLIC coverage; validate canal & shallow groundwater sources',
     blocks: [
       {
         id: 'pipili',
@@ -113,6 +130,9 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
     id: 'ganjam',
     name: 'Ganjam',
     odiaName: 'ଗଞ୍ଜାମ',
+    basinContext: 'Rushikulya and Bahuda',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Rushikulya/Bahuda systems, tanks, and coastal groundwater conditions',
     blocks: [
       {
         id: 'chhatrapur',
@@ -127,6 +147,231 @@ export const ODISHA_DISTRICTS: DistrictInfo[] = [
         gramPanchayats: ['Hinjilicut', 'Balisara', 'Durbandho', 'Pochilima'],
       },
     ],
+  },
+  {
+    id: 'angul',
+    name: 'Angul',
+    odiaName: 'ଅନୁଗୋଳ',
+    basinContext: 'Brahmani, Baitarani, Mahanadi',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Identify project-wise river/canal/tank intake and MMI command links',
+    blocks: [],
+  },
+  {
+    id: 'balangir',
+    name: 'Balangir',
+    odiaName: 'ବଲାଙ୍ଗୀର',
+    basinContext: 'Mahanadi basin, including Tel sub-basin',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Lower Suktel and local lift/tube-well assets individually',
+    blocks: [],
+  },
+  {
+    id: 'balasore',
+    name: 'Balasore',
+    odiaName: 'ବାଲେଶ୍ୱର',
+    basinContext: 'Subarnarekha, Budhabalanga, Baitarani',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm canal, river-lift and shallow-aquifer source per scheme',
+    blocks: [],
+  },
+  {
+    id: 'bhadrak',
+    name: 'Bhadrak',
+    odiaName: 'ଭଦ୍ରକ',
+    basinContext: 'Baitarani; coastal drainage',
+    olicProgrammes: ['CLIP', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'DBW excluded in OLIC coverage; validate local groundwater and canal assets',
+    blocks: [],
+  },
+  {
+    id: 'boudh',
+    name: 'Boudh',
+    odiaName: 'ବୌଦ୍ଧ',
+    basinContext: 'Mahanadi basin',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Mahanadi/tributary/tank intake at individual project level',
+    blocks: [],
+  },
+  {
+    id: 'deogarh',
+    name: 'Deogarh',
+    odiaName: 'ଦେବଗଡ଼',
+    basinContext: 'Brahmani and Mahanadi basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm reservoir, tributary and minor-irrigation links',
+    blocks: [],
+  },
+  {
+    id: 'dhenkanal',
+    name: 'Dhenkanal',
+    odiaName: 'ଢେଙ୍କାନାଳ',
+    basinContext: 'Brahmani and Mahanadi basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Rengali/Brahmani command linkage and local projects',
+    blocks: [],
+  },
+  {
+    id: 'gajapati',
+    name: 'Gajapati',
+    odiaName: 'ଗଜପତି',
+    basinContext: 'Vansadhara, Rushikulya, Bahuda',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm river/stream lift intake and hill-stream seasonality',
+    blocks: [],
+  },
+  {
+    id: 'jagatsinghpur',
+    name: 'Jagatsinghpur',
+    odiaName: 'ଜଗତସିଂହପୁର',
+    basinContext: 'Mahanadi delta; coastal drainage',
+    olicProgrammes: ['CLIP', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'DBW excluded in OLIC coverage; validate canal and shallow groundwater assets',
+    blocks: [],
+  },
+  {
+    id: 'jajpur',
+    name: 'Jajpur',
+    odiaName: 'ଯାଜପୁର',
+    basinContext: 'Baitarani and Brahmani',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Anandapur/Baitarani and Brahmani command links and local assets',
+    blocks: [],
+  },
+  {
+    id: 'jharsuguda',
+    name: 'Jharsuguda',
+    odiaName: 'ଝାରସୁଗୁଡ଼ା',
+    basinContext: 'Mahanadi basin',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Hirakud command and local river/tank sources',
+    blocks: [],
+  },
+  {
+    id: 'kalahandi',
+    name: 'Kalahandi',
+    odiaName: 'କଳାହାଣ୍ଡି',
+    basinContext: 'Indravati, Mahanadi/Tel and Nagavali basin edges',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Upper Indravati canal/lift systems and local project intake',
+    blocks: [],
+  },
+  {
+    id: 'kandhamal',
+    name: 'Kandhamal',
+    odiaName: 'କନ୍ଧମାଳ',
+    basinContext: 'Rushikulya and Vansadhara',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm hill streams, tanks, and groundwater source for each scheme',
+    blocks: [],
+  },
+  {
+    id: 'kendrapada',
+    name: 'Kendrapada',
+    odiaName: 'କେନ୍ଦ୍ରାପଡ଼ା',
+    basinContext: 'Brahmani and Baitarani delta; Mahanadi delta fringe',
+    olicProgrammes: ['CLIP', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'DBW excluded in OLIC coverage; validate canal/tidal and shallow aquifer assets',
+    blocks: [],
+  },
+  {
+    id: 'keonjhar',
+    name: 'Keonjhar',
+    odiaName: 'କେନ୍ଦୁଝର',
+    basinContext: 'Baitarani and Brahmani',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Kanupur/Baitarani and local lift/tube-well sources',
+    blocks: [],
+  },
+  {
+    id: 'khordha',
+    name: 'Khordha',
+    odiaName: 'ଖୋର୍ଦ୍ଧା',
+    basinContext: 'Mahanadi delta fringe and Rushikulya basin fringe',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm local canal, tank, river and groundwater sources',
+    blocks: [],
+  },
+  {
+    id: 'koraput',
+    name: 'Koraput',
+    odiaName: 'କୋରାପୁଟ',
+    basinContext: 'Kolab, Indravati and Nagavali',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Kolab/Machhkund/Upper Indravati project links and local intakes',
+    blocks: [],
+  },
+  {
+    id: 'malkangiri',
+    name: 'Malkangiri',
+    odiaName: 'ମାଲକାନଗିରି',
+    basinContext: 'Kolab basin; Godavari-system tributary context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm reservoir/river and local lift sources project by project',
+    blocks: [],
+  },
+  {
+    id: 'mayurbhanj',
+    name: 'Mayurbhanj',
+    odiaName: 'ମୟୂରଭଞ୍ଜ',
+    basinContext: 'Subarnarekha, Budhabalanga, Baitarani',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Subarnarekha/Budhabalanga and local river/canal/tube-well assets',
+    blocks: [],
+  },
+  {
+    id: 'nabarangpur',
+    name: 'Nabarangpur',
+    odiaName: 'ନବରଙ୍ଗପୁର',
+    basinContext: 'Indravati and Mahanadi/Tel basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Indravati, Bhaskel and other local project intake links',
+    blocks: [],
+  },
+  {
+    id: 'nayagarh',
+    name: 'Nayagarh',
+    odiaName: 'ନୟାଗଡ଼',
+    basinContext: 'Mahanadi and Rushikulya',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Mahanadi/Rushikulya tributaries, tanks and canal links',
+    blocks: [],
+  },
+  {
+    id: 'nuapada',
+    name: 'Nuapada',
+    odiaName: 'ନୂଆପଡ଼ା',
+    basinContext: 'Mahanadi/Tel basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm local streams, check dams, tube wells and project-specific source',
+    blocks: [],
+  },
+  {
+    id: 'rayagada',
+    name: 'Rayagada',
+    odiaName: 'ରାୟଗଡ଼ା',
+    basinContext: 'Vansadhara, Nagavali and Indravati basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'STW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Vansadhara/Nagavali/Indravati source and project intake',
+    blocks: [],
+  },
+  {
+    id: 'subarnapur',
+    name: 'Subarnapur',
+    odiaName: 'ସୁବର୍ଣ୍ଣପୁର',
+    basinContext: 'Mahanadi and Tel basin',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Lower Suktel/Bagh and Mahanadi-Tel command link per project',
+    blocks: [],
+  },
+  {
+    id: 'sundargarh',
+    name: 'Sundargarh',
+    odiaName: 'ସୁନ୍ଦରଗଡ଼',
+    basinContext: 'Brahmani and Mahanadi basin context',
+    olicProgrammes: ['CLIP', 'DBW', 'LIP_REVIVAL'],
+    validationNote: 'Confirm Rengali/Brahmani and local river/stream/tube-well assets',
+    blocks: [],
   },
 ];
 
@@ -202,6 +447,288 @@ export const ODISHA_LIFT_SCHEMES: LiftSchemeConfig[] = [
     ],
   },
 ];
+
+export interface DistrictManagementScheme {
+  id: string;
+  code: string;
+  name: string;
+  districtId: string;
+  agency: 'OLIC' | 'DoWR / CWC' | 'DoWR / Mega Lift';
+  category: 'CLIP' | 'DBW' | 'STW' | 'LIP_REVIVAL' | 'MAJOR_MEDIUM' | 'MEGA_LIFT';
+  basinContext: string;
+  verificationStatus: 'verified' | 'official_document' | 'indicative';
+  commandAreaHectares?: number;
+  note: string;
+}
+
+const NAMED_PROJECTS_BY_DISTRICT: Record<
+  string,
+  Omit<DistrictManagementScheme, 'districtId' | 'basinContext'>[]
+> = {
+  angul: [
+    {
+      id: 'proj_rengali_angul',
+      code: 'CWC-RNG-ANGUL',
+      name: 'Rengali Irrigation Project (Brahmani Basin)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Named Major Irrigation Project (CWC Lok Sabha Dec 2024); verify block-level canal intake.',
+    },
+  ],
+  balangir: [
+    {
+      id: 'proj_lowersuktel_bgr',
+      code: 'CWC-LSK-BALANGIR',
+      name: 'Lower Suktel Irrigation Project',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Named Major Irrigation Project (CWC Lok Sabha Dec 2024); verify command outlet.',
+    },
+  ],
+  balasore: [
+    {
+      id: 'proj_anandapur_bls',
+      code: 'CWC-ANB-BALASORE',
+      name: 'Integrated Anandapur Barrage (Baitarani)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published DoWR/CWC Barrage Project benefiting Balasore division.',
+    },
+  ],
+  boudh: [
+    {
+      id: 'proj_bagh_boudh',
+      code: 'CWC-BGH-BOUDH',
+      name: 'Bagh Barrage Project (Mahanadi / Bagh)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published DoWR/CWC Barrage Project serving Boudh district.',
+    },
+  ],
+  cuttack: [
+    {
+      id: 'proj_rengali_ctc',
+      code: 'CWC-RNG-CUTTACK',
+      name: 'Rengali Irrigation Project (Brahmani Canal)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Project extending command to Cuttack.',
+    },
+    {
+      id: 'proj_anandapur_ctc',
+      code: 'CWC-ANB-CUTTACK',
+      name: 'Integrated Anandapur Barrage Link',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Barrage Project associated with Cuttack.',
+    },
+  ],
+  dhenkanal: [
+    {
+      id: 'proj_rengali_dkl',
+      code: 'CWC-RNG-DHENKANAL',
+      name: 'Rengali Irrigation Project (Brahmani Basin)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Project associated with Dhenkanal.',
+    },
+    {
+      id: 'proj_anandapur_dkl',
+      code: 'CWC-ANB-DHENKANAL',
+      name: 'Integrated Anandapur Barrage Link',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Barrage Project associated with Dhenkanal.',
+    },
+  ],
+  jajpur: [
+    {
+      id: 'proj_anandapur_jjr',
+      code: 'CWC-ANB-JAJPUR',
+      name: 'Integrated Anandapur Barrage (Baitarani)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Barrage Project serving Jajpur.',
+    },
+    {
+      id: 'proj_rengali_jjr',
+      code: 'CWC-RNG-JAJPUR',
+      name: 'Rengali Irrigation Project Link',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Project serving Jajpur.',
+    },
+  ],
+  kalahandi: [
+    {
+      id: 'proj_indravati_klh',
+      code: 'CWC-UIL-KALAHANDI',
+      name: 'Upper Indravati Lift Canal Project',
+      agency: 'DoWR / CWC',
+      category: 'MEGA_LIFT',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Lift Canal Project in Kalahandi.',
+    },
+  ],
+  keonjhar: [
+    {
+      id: 'proj_kanupur_kjr',
+      code: 'CWC-KNP-KEONJHAR',
+      name: 'Kanupur Irrigation Project (Baitarani)',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Irrigation Project in Keonjhar.',
+    },
+  ],
+  mayurbhanj: [
+    {
+      id: 'proj_subarnarekha_mbj',
+      code: 'CWC-SBR-MAYURBHANJ',
+      name: 'Subarnarekha Irrigation Project',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Irrigation Project in Mayurbhanj.',
+    },
+  ],
+  nabarangpur: [
+    {
+      id: 'proj_nawarangpur_mega',
+      code: 'DOWR-ML-NABARANGPUR',
+      name: 'Nawarangpur Mega Lift Project',
+      agency: 'DoWR / Mega Lift',
+      category: 'MEGA_LIFT',
+      verificationStatus: 'official_document',
+      note: 'Reported started in DoWR Annual Report 2024-25; verify exact intake in DPR.',
+    },
+  ],
+  subarnapur: [
+    {
+      id: 'proj_lowersuktel_sbp',
+      code: 'CWC-LSK-SUBARNAPUR',
+      name: 'Lower Suktel Irrigation Project',
+      agency: 'DoWR / CWC',
+      category: 'MAJOR_MEDIUM',
+      verificationStatus: 'official_document',
+      note: 'Published CWC Major Project benefiting Subarnapur.',
+    },
+  ],
+};
+
+/**
+ * Returns verified operational schemes, documented CWC/DoWR projects, and
+ * OLIC district-wise management programmes for any Odisha district.
+ */
+export function getSchemesForDistrict(districtIdOrName: string): DistrictManagementScheme[] {
+  const key = districtIdOrName.trim().toLowerCase();
+  const district =
+    ODISHA_DISTRICTS.find(
+      (d) => d.id.toLowerCase() === key || d.name.toLowerCase() === key
+    ) || ODISHA_DISTRICTS[0];
+
+  const basin = district.basinContext || 'Odisha river/canal command';
+  const result: DistrictManagementScheme[] = [];
+
+  // 1. Primary verified lift schemes (from ODISHA_LIFT_SCHEMES)
+  for (const s of ODISHA_LIFT_SCHEMES) {
+    if (s.districtId === district.id) {
+      result.push({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        districtId: district.id,
+        agency: 'OLIC',
+        category: 'CLIP',
+        basinContext: s.sourceRiverCanal,
+        verificationStatus: 'verified',
+        commandAreaHectares: s.commandAreaHectares,
+        note: `Verified primary cluster (${s.totalPumps} pumps, ${s.commandAreaHectares} Ha command)`,
+      });
+    }
+  }
+
+  // 2. Documented CWC / DoWR named projects for this district
+  const named = NAMED_PROJECTS_BY_DISTRICT[district.id] || [];
+  for (const p of named) {
+    result.push({
+      ...p,
+      districtId: district.id,
+      basinContext: basin,
+    });
+  }
+
+  // 3. OLIC District-wise Management Programmes (indicative programme coverage)
+  const programmes = district.olicProgrammes || ['CLIP', 'LIP_REVIVAL'];
+  const distCode = district.id.toUpperCase();
+  if (programmes.includes('CLIP')) {
+    result.push({
+      id: `olic_${district.id}_clip`,
+      code: `OLIC-${distCode}-CLIP`,
+      name: `OLIC Community Lift Irrigation (CLIP) — ${district.name}`,
+      districtId: district.id,
+      agency: 'OLIC',
+      category: 'CLIP',
+      basinContext: basin,
+      verificationStatus: 'indicative',
+      note: district.validationNote || 'Verify exact river/canal intake with OLIC division.',
+    });
+  }
+
+  if (programmes.includes('DBW')) {
+    result.push({
+      id: `olic_${district.id}_dbw`,
+      code: `OLIC-${distCode}-DBW`,
+      name: `Cluster Deep Bore Well (DBW) Scheme — ${district.name}`,
+      districtId: district.id,
+      agency: 'OLIC',
+      category: 'DBW',
+      basinContext: `Groundwater / ${basin}`,
+      verificationStatus: 'indicative',
+      note: 'Indicative OLIC cluster DBW coverage; confirm well ID & DISCOM feeder.',
+    });
+  }
+
+  if (programmes.includes('STW')) {
+    result.push({
+      id: `olic_${district.id}_stw`,
+      code: `OLIC-${distCode}-STW`,
+      name: `Cluster Shallow Tube Well (STW) Scheme — ${district.name}`,
+      districtId: district.id,
+      agency: 'OLIC',
+      category: 'STW',
+      basinContext: `Shallow Aquifer / ${basin}`,
+      verificationStatus: 'indicative',
+      note: 'Indicative OLIC cluster STW coverage; verify individual tube-well asset.',
+    });
+  }
+
+  if (programmes.includes('LIP_REVIVAL')) {
+    result.push({
+      id: `olic_${district.id}_revival`,
+      code: `OLIC-${distCode}-REV`,
+      name: `Revival of Defunct Community LIP — ${district.name}`,
+      districtId: district.id,
+      agency: 'OLIC',
+      category: 'LIP_REVIVAL',
+      basinContext: basin,
+      verificationStatus: 'indicative',
+      note: 'OLIC asset revival programme; confirm functional pump status with division office.',
+    });
+  }
+
+  return result;
+}
 
 export interface CropCalendarStage {
   stageName: string;

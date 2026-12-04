@@ -45,16 +45,35 @@ void connectWiFi() {
 
   Serial.print("Connecting WiFi: ");
   Serial.println(WIFI_SSID);
+  WiFi.disconnect(true);
+  delay(150);
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   int tries = 0;
-  while (WiFi.status() != WL_CONNECTED && tries < 24) {
+  while (WiFi.status() != WL_CONNECTED && tries < 30) {
     delay(400);
     Serial.print(".");
     tries++;
   }
-  Serial.println(WiFi.status() == WL_CONNECTED ? "\n[OK] WiFi Connected" : "\n[WARN] WiFi offline - retrying next cycle");
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("\n[OK] WiFi Connected! IP: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("\n[WARN] Could not connect. Nearby 2.4GHz WiFi networks visible to ESP32:");
+    WiFi.disconnect(true);
+    int n = WiFi.scanNetworks();
+    if (n <= 0) {
+      Serial.println("  (No 2.4GHz networks found - check Windows hotspot Band = 2.4 GHz!)");
+    } else {
+      for (int i = 0; i < n && i < 10; i++) {
+        Serial.printf("  - \"%s\" (RSSI %d)\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+      }
+    }
+    WiFi.scanDelete();
+  }
 }
 
 void setup() {

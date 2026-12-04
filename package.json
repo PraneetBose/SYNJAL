@@ -15,7 +15,7 @@
     "mobile:build:apk": "cd apps/farmer-mobile && npx eas-cli build -p android --profile preview",
     "mobile:android": "npm --prefix apps/farmer-mobile run android",
     "edge:simulator": "node edge/simulator/edge-simulator.js",
-    "test": "node --experimental-strip-types --test test/jalsetu.test.mjs"
+    "test": "node --experimental-strip-types --test test/jalsetu.test.mjs test/irrigation-engine.test.mjs"
   },
   "keywords": [
     "jalsetu",

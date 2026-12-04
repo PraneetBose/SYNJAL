@@ -19,6 +19,11 @@ import {
   INITIAL_SCHEME_HEALTH_SCORES,
 } from '../../../shared/data/seedData.ts';
 import { ODISHA_CROP_CALENDARS, ODISHA_LIFT_SCHEMES } from '../../../shared/constants/odisha.ts';
+import {
+  evaluateIrrigationRecommendation,
+  explainRecommendationBilingual,
+  resolveDiscomForDistrict,
+} from '../../../shared/irrigation-engine/index.ts';
 
 export interface CopilotMessage {
   id: string;
@@ -134,19 +139,57 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
   const q = req.prompt.toLowerCase();
   const toolsExecuted: string[] = [];
 
-  // Determine intent & authorized data retrieval
+  // Determine intent & authorized data retrieval (deterministic rule engine for irrigation/weather)
   if (req.userSession.role === 'farmer') {
+    const data = toolbox.get_farmer_data();
+    const primaryFarm = data.farms?.[0];
+    const primaryCrop = data.crops?.[0];
+    const farmerDistrict = data.farmer?.districtName || 'Sambalpur';
+    const farmerBlock = data.farmer?.blockName || 'Dhankauda';
+    const primaryScheme = ODISHA_LIFT_SCHEMES.find(
+      (s) => s.id === (primaryFarm?.schemeId || data.farmer?.associatedSchemeId || 'scheme_hirakud_01')
+    );
+
     if (q.includes('irrigate') || q.includes('water') || q.includes('panicle') || q.includes('crop') || q.includes('stage')) {
-      toolsExecuted.push('get_farmer_data', 'get_weather_advisory', 'get_satellite_observations');
-      const data = toolbox.get_farmer_data();
-      const sat = toolbox.get_satellite_observations();
-      const weather = toolbox.get_weather_advisory();
+      toolsExecuted.push('get_farmer_data', 'get_weather_advisory', 'get_satellite_observations', 'rule_irrigation_engine');
+      const weatherBundle = toolbox.get_weather_advisory();
+      const rec = evaluateIrrigationRecommendation({
+        farmerId: req.userSession.farmerId || 'JAL-OD-000001',
+        farmId: primaryFarm?.id || 'farm_001',
+        plotId: primaryFarm?.plots?.[0]?.id || 'plot_104a',
+        district: farmerDistrict,
+        block: farmerBlock,
+        plotAreaAcres: primaryFarm?.totalAreaAcres || 2.5,
+        soilType: primaryFarm?.plots?.[0]?.soilType || 'Sandy Loam',
+        cropId: primaryCrop?.cropId || 'crop_paddy_kharif',
+        cropName: primaryCrop?.cropName || 'Kharif Paddy (Swarna MTU-7029)',
+        sowingDate: primaryCrop?.sowingDate || '2024-09-12',
+        recentRainfallMm: 0,
+        forecastRainfall24hMm: weatherBundle.weather.forecast?.[0]?.rainfallMm ?? 0,
+        forecastPrecipitationProbPct:
+          weatherBundle.weather.forecast?.[0]?.precipitationProbability ?? 0,
+        schemeId: primaryScheme?.id,
+        schemeName: primaryScheme?.name,
+        pumps: primaryScheme
+          ? primaryScheme.pumps.map((p) => ({
+              pumpId: p.id,
+              pumpName: p.name,
+              status: 'idle' as const,
+              ratingKw: p.ratingKw,
+              flowRateLps: p.flowRateLps,
+            }))
+          : undefined,
+      });
+      const exp = explainRecommendationBilingual(rec);
+      const costLine = rec.costEstimate
+        ? ` Estimated ${rec.costEstimate.discom} tariff cost: ₹${rec.costEstimate.estimatedElectricityCostInr} (₹${rec.costEstimate.effectiveEnergyRateInrPerUnit}/kWh).`
+        : '';
 
       return {
-        answer: `Based on your registered Kharif Paddy plot (Plot 104/A, Kalamati North Field), your crop is currently in the Panicle Initiation & Flowering stage (Day 78). This is a critical water demand window. Sentinel-2 satellite observation on Nov 26 shows an NDVI of 0.72 with normal canopy vigor, though topsoil moisture in the tail reach is declining. With 48 hours of dry weather forecast before anticipated light rain on Dec 4, prompt irrigation is recommended. Your pending request for 3.5 hours is under active review by Er. S. R. Das.`,
-        odiaAnswer: `ଆପଣଙ୍କ ପଞ୍ଜୀକୃତ ଖରିଫ ଧାନ (ପ୍ଲଟ ୧୦୪/ଏ, କଳାମାଟି ଉତ୍ତର କ୍ଷେତ) ବର୍ତ୍ତମାନ ଥୋଡ଼ ବାହାରିବା ଓ ଫୁଲ ଫୁଟିବା ପର୍ଯ୍ୟାୟରେ (୭୮ ଦିନ) ଅଛି। ଏହା ଏକ ଗୁରୁତ୍ୱପୂର୍ଣ୍ଣ ଜଳସେଚନ ସମୟ। ସେଣ୍ଟିନେଲ-୨ ଉପଗ୍ରହ ଚିତ୍ର (୨୬ ନଭେମ୍ବର) ଅନୁଯାୟୀ ଏନଡିଭିଆଇ (NDVI) ୦.୭୨ ରହିଛି ଏବଂ ଫସଲ ଭଲ ଅଛି। ଆସନ୍ତା ୪୮ ଘଣ୍ଟା ଶୁଖିଲା ପାଗ ଥିବାରୁ ଜଳସେଚନ କରିବା ଉଚିତ। ଆପଣଙ୍କର ୩.୫ ଘଣ୍ଟାର ଆବେଦନ ସହକାରୀ ନିର୍ବାହୀ ଯନ୍ତ୍ରୀଙ୍କ ଦ୍ୱାରା ଯାଞ୍ଚ ଚାଲିଛି।`,
+        answer: `[Rule Engine v${rec.ruleVersion} • ${rec.decision} | Priority: ${rec.priority}] ${exp.en.headline} ${exp.en.summary} Plot: ${primaryFarm?.plots?.[0]?.plotNumber || 'Plot 104/A'} (${primaryCrop?.cropName || 'Paddy'}).${costLine} Advisory only — subject to scheme authority approval.`,
+        odiaAnswer: `[ନିୟମ ଇଞ୍ଜିନ ${rec.ruleVersion}] ${exp.or.headline} ${exp.or.summary}`,
         toolsExecuted,
-        authorizedContextSummary: `Authorized Beneficiary: Baidyanath Pradhan (JAL-OD-000001) • Plot 104/A • Sentinel-2 Orbit Nov 26`,
+        authorizedContextSummary: `Authorized Beneficiary: ${data.farmer?.fullName || req.userSession.fullName} (${req.userSession.farmerId || 'JAL-OD-000001'}) • Rule Engine v${rec.ruleVersion}`,
         dataClassification: 'authorized_records_consulted',
       };
     }
@@ -154,23 +197,26 @@ export async function executeCopilotQuery(req: CopilotQueryRequest): Promise<Cop
     if (q.includes('request') || q.includes('status') || q.includes('rejected') || q.includes('approved')) {
       toolsExecuted.push('get_irrigation_requests');
       const requests = toolbox.get_irrigation_requests();
+      const firstReq = requests[0];
       return {
-        answer: `You have 1 active irrigation request: Request #req_001 for 3.5 hours (~450,000 Litres) submitted on Nov 29. Status: Under Review by Assistant Executive Engineer Er. S. R. Das. No rejections recorded.`,
-        odiaAnswer: `ଆପଣଙ୍କର ଗୋଟିଏ ସକ୍ରିୟ ଜଳସେଚନ ଆବେଦନ ରହିଛି: ଆବେଦନ #req_001 (୩.୫ ଘଣ୍ଟା, ପ୍ରାୟ ୪.୫ ଲକ୍ଷ ଲିଟର), ଯାହା ନଭେମ୍ବର ୨୯ରେ ଦାଖଲ ହୋଇଥିଲା। ସ୍ଥିତି: ସହକାରୀ ନିର୍ବାହୀ ଯନ୍ତ୍ରୀଙ୍କ ଦ୍ୱାରା ଯାଞ୍ଚ ଚାଲିଛି।`,
+        answer: `You have ${requests.length} active irrigation request(s): Request #${firstReq?.id || 'req_001'} for ${firstReq?.requestedHours || 3.5} hours (~${(firstReq?.estimatedVolumeLitres || 450000).toLocaleString('en-IN')} Litres) submitted on Nov 29. Status: Under Review by Assistant Executive Engineer.`,
+        odiaAnswer: `ଆପଣଙ୍କର ${requests.length}ଟି ସକ୍ରିୟ ଜଳସେଚନ ଆବେଦନ ରହିଛି: ଆବେଦନ #${firstReq?.id || 'req_001'} (${firstReq?.requestedHours || 3.5} ଘଣ୍ଟା)। ସ୍ଥିତି: ସହକାରୀ ନିର୍ବାହୀ ଯନ୍ତ୍ରୀଙ୍କ ଦ୍ୱାରା ଯାଞ୍ଚ ଚାଲିଛି।`,
         toolsExecuted,
         authorizedContextSummary: `Farmer ID: ${req.userSession.farmerId} • Requests checked`,
         dataClassification: 'authorized_records_consulted',
       };
     }
 
-    if (q.includes('cyclone') || q.includes('rain') || q.includes('weather')) {
-      toolsExecuted.push('get_weather_advisory');
+    if (q.includes('cyclone') || q.includes('rain') || q.includes('weather') || q.includes('tariff') || q.includes('bill')) {
+      toolsExecuted.push('get_weather_advisory', 'location_tariff_engine');
       const w = toolbox.get_weather_advisory();
+      const discom = resolveDiscomForDistrict(farmerDistrict);
+      const todayRain = w.weather.forecast?.[0]?.rainfallMm ?? 0;
       return {
-        answer: `IMD Weather Advisory for Sambalpur: Maximum temperature 31°C, dry conditions next 48 hours. Yellow alert active for coastal districts (Puri, Ganjam, Cuttack) due to Bay of Bengal low pressure. Sambalpur may receive light convective showers (12 mm) around Dec 4. Non-critical pumping can proceed safely today.`,
-        odiaAnswer: `ସମ୍ବଲପୁର ପାଇଁ ପାଣିପାଗ ସୂଚନା: ଆଗାମୀ ୪୮ ଘଣ୍ଟା ପାଗ ଶୁଖିଲା ରହିବ। ବଙ୍ଗୋପସାଗରରେ ଲଘୁଚାପ ଯୋଗୁଁ ଉପକୂଳ ଜିଲ୍ଲାଗୁଡ଼ିକରେ ୟେଲୋ ୱାର୍ଣ୍ଣିଂ ଜାରି ହୋଇଛି। ସମ୍ବଲପୁରରେ ଡିସେମ୍ବର ୪ ଆଡ଼କୁ ହାଲୁକା ବର୍ଷା (୧୨ ମିମି) ହୋଇପାରେ। ଆଜି ସୁରକ୍ଷିତ ଭାବେ ଜଳସେଚନ କରିପାରିବେ।`,
+        answer: `Weather & ${discom.discom} Tariff Advisory for ${farmerDistrict}: Rain ${todayRain} mm today, dry conditions next 48 hours. Under OERC FY 2026-27 (${discom.discomName}), LT agricultural irrigation tariff is ₹${discom.ltIrrigationRateInrPerKwh.toFixed(2)}/kWh (₹${(discom.ltIrrigationRateInrPerKwh - discom.ltPromptRebatePerKwh).toFixed(2)}/kWh with prompt rebate); Mega Lift schemes get ₹${discom.megaLiftSolarRebateInrPerUnit.toFixed(2)}/unit rebate during solar hours (08:00–16:00).`,
+        odiaAnswer: `${farmerDistrict} ପାଇଁ ପାଣିପାଗ ଓ ${discom.discom} ବିଦ୍ୟୁତ ସୂଚନା: ଆଜି ବର୍ଷା ${todayRain} ମିମି। OERC ୨୦୨୬-୨୭ ଅନୁଯାୟୀ କୃଷି ଜଳସେଚନ ବିଦ୍ୟୁତ ଦର ₹${discom.ltIrrigationRateInrPerKwh.toFixed(2)}/ୟୁନିଟ୍ (ସୌର ସମୟ ୦୮:୦୦–୧୬:୦୦ ରେ ସର୍ବାଧିକ ସଞ୍ଚୟ)।`,
         toolsExecuted,
-        authorizedContextSummary: `IMD Multi-Ensemble Agro Weather Adapter`,
+        authorizedContextSummary: `${discom.discom} OERC FY 2026-27 + Weather Advisory`,
         dataClassification: 'authorized_records_consulted',
       };
     }
